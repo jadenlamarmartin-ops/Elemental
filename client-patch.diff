@@ -1,0 +1,508 @@
+@@ -1529 +1529,13 @@
+-const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
++// STABLE IDENTITY: the id is generated once per TAB and survives reloads
++// (sessionStorage). A mid-match page reload (GPU watchdog, crash, accidental
++// refresh) then re-enters the SAME roster seat instead of appearing as a brand
++// new player — the server reconnect-grace keeps the seat warm for exactly this.
++const uid = (() => {
++  const fresh = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
++  let v = null;
++  try {
++    v = sessionStorage.getItem('elemental.uid');
++    if (!v) { v = fresh(); sessionStorage.setItem('elemental.uid', v); }
++  } catch (e) { v = fresh(); }
++  return () => v;
++})();
+@@ -1573,0 +1586 @@
++    this.onRestored = null;   // fired after an auto-reconnect re-subscribed every topic
+@@ -1576,0 +1590,3 @@
++    this._clientId = null;
++    this._intentional = false;   // close() sets this — an intentional close must NOT look like a drop
++    this._connP = null;
+@@ -1578,0 +1595,7 @@
++    this._clientId = clientId || this._clientId;
++    // neutralize a previous socket's handlers FIRST — its late onclose must
++    // never report a 'closed' state for a connection that is being replaced
++    if (this.ws) {
++      try { this.ws.onclose = null; this.ws.onerror = null; this.ws.onmessage = null; this.ws.onopen = null; } catch (e) {}
++      try { this.ws.close(); } catch (e) {}
++    }
+@@ -1691,0 +1715,20 @@
++  unsubscribe(topic) {
++    this._subs.delete(topic);
++    if (this.ws.readyState !== 1) return;
++    const t = this._str(topic);
++    this._sendRaw(this._packet(10, new Uint8Array([0x00, 0x01, ...t]), 0x02));
++  }
++  // AUTO-RECONNECT: dial the SAME broker with the SAME client id, then re-
++  // subscribe every topic this client held. Resolves once the broker has ACKed
++  // the re-subscriptions — the session is fully back (same room, same seat).
++  reconnect() {
++    if (this._connP) return this._connP;
++    this._intentional = false;
++    clearInterval(this._pingIv);
++    if (this.ws && this.ws.readyState <= 1) { try { this.ws.close(); } catch (e) {} }
++    this._connP = this.connect(this._clientId).then(() => {
++      const subs = [...this._subs];
++      return subs.reduce((p, tp) => p.then(() => this.subscribe(tp)).catch((e) => { throw e; }), Promise.resolve());
++    }).finally(() => { this._connP = null; });
++    return this._connP;
++  }
+@@ -1693 +1736 @@
+-  close() { clearInterval(this._pingIv); try { this.ws.close(); } catch (e) {} }
++  close() { this._intentional = true; clearInterval(this._pingIv); try { this.ws.close(); } catch (e) {} }
+@@ -1746,0 +1790,17 @@
++// WAKE THE CLOUD SERVER: the Render free tier spins down after ~15 idle minutes
++// and WebSocket dials FAIL (or hang forever) while it is spinning up. A plain
++// fetch to /healthz both wakes it and tells us when it is answering. Every
++// (re)connect attempt fires one of these in the background — the moment health
++// answers, the next WebSocket dial goes through and the player is back in.
++function psWake(maxMs) {
++  const t0 = Date.now();
++  return new Promise((res) => {
++    const tick = async () => {
++      try { const r = await fetch(PS_ORIGIN + '/healthz', { cache: 'no-store' }); if (r.ok) return res(true); } catch (e) {}
++      if (Date.now() - t0 > (maxMs || 60000)) return res(false);
++      setTimeout(tick, 2500);
++    };
++    tick();
++  });
++}
++
+@@ -1757 +1817 @@
+-    this.bi = brokerIdx;
++    this.bi = this.brokers[brokerIdx] ? brokerIdx : 0;   // stale broker indexes collapse onto slot 0
+@@ -1760,0 +1821,5 @@
++    this.onRestored = null;  // fired after an auto-reconnect fully resynced (re-subscribed + re-announced)
++    this._destroyed = false;
++    this._reTries = 0;
++    this._reTimer = null;
++    this._visWired = false;
+@@ -1761,0 +1827 @@
++  _url() { return this.customUrl || this.brokers[this.bi]; }
+@@ -1765 +1831 @@
+-      this.client = new MQTTClient(this.customUrl || this.brokers[this.bi]);
++      this.client = new MQTTClient(this._url());
+@@ -1766,0 +1833 @@
++        this._lastIn = Date.now();
+@@ -1770,2 +1837,2 @@
+-      this.client.onState = (s) => this.setStatus(s === 'open' ? 'online' : s === 'closed' ? 'offline' : 'connecting', s === 'open' ? 'online — cross-device play ready' : 'connecting to relay…');
+-      await this.client.connect('elem-' + this.id);
++      this.client.onState = (s) => this._onPipe(s);
++      this._wireVisibility();
+@@ -1772,0 +1840,3 @@
++    this._lastIn = Date.now();
++    psWake(60000);                             // fire-and-forget — handles Render cold starts
++    await this.client.connect('elem-' + this.id);
+@@ -1773,0 +1844 @@
++    this._reTries = 0;
+@@ -1775,0 +1847,45 @@
++  _onPipe(s) {
++    if (s === 'open') { this.setStatus('online', 'online — cross-device play ready'); return; }
++    if (s === 'closed') {
++      // THE PIPE DIED — a wifi blip, a carrier handoff, a backgrounded phone or
++      // a Render restart. NEVER give up: reconnect with backoff, same id, same
++      // room, same seat (the server holds the roster entry in reconnect-grace).
++      if (this._destroyed) { this.setStatus('offline', 'offline'); return; }
++      this.setStatus('connecting', 'connection lost — reconnecting…');
++      this._schedReconnect(700);
++    }
++  }
++  _schedReconnect(delayMs) {
++    if (this._destroyed || this._reTimer || !this.client) return;
++    this._reTimer = setTimeout(() => {
++      this._reTimer = null;
++      if (this._destroyed || !this.client) return;
++      psWake(60000);
++      this.client.reconnect().then(() => {
++        this._reTries = 0;
++        this.setStatus('online', 'online — reconnected');
++        this.onRestored && this.onRestored();
++      }).catch(() => {
++        // never stop trying: 0.8s → 1.6s → … capped at 15s + jitter, forever
++        this._reTries++;
++        const wait = Math.min(800 * Math.pow(2, Math.min(this._reTries, 5)), 15000) + Math.random() * 600;
++        this.setStatus('connecting', 'reconnecting (try ' + this._reTries + ')…');
++        this._schedReconnect(wait);
++      });
++    }, delayMs || 500);
++  }
++  _wireVisibility() {
++    // backgrounded phones get their sockets killed and their timers throttled —
++    // on return to the foreground, reconnect RIGHT NOW instead of waiting out
++    // the backoff
++    if (this._visWired || typeof document === 'undefined') return;
++    this._visWired = true;
++    document.addEventListener('visibilitychange', () => {
++      if (document.visibilityState !== 'visible' || this._destroyed) return;
++      const up = this.client && this.client.ws && this.client.ws.readyState === 1 && this.status === 'online';
++      if (up) return;
++      this._reTries = 0;
++      if (this._reTimer) { clearTimeout(this._reTimer); this._reTimer = null; }
++      this._schedReconnect(150);
++    });
++  }
+@@ -1782 +1898,5 @@
+-  destroy() { if (this.client) { this.client.close(); this.client = null; } }
++  destroy() {
++    this._destroyed = true;
++    if (this._reTimer) { clearTimeout(this._reTimer); this._reTimer = null; }
++    if (this.client) { this.client.close(); this.client = null; }
++  }
+@@ -2210,0 +2331,5 @@
++    // remember the seat so a mid-match page reload can rejoin AUTOMATICALLY
++    try { sessionStorage.setItem('elemental.rejoin', JSON.stringify({ room: roomId, ts: Date.now() })); } catch (e) {}
++    // connection status flows to the UI for the whole session (dropped pipe,
++    // reconnect attempts, restored link — the player is never left guessing)
++    sess.onStatus = (s, label) => onEvent({ type: 'net-status', online: s === 'online', label: label || '' });
+@@ -2212,4 +2337,11 @@
+-    try { await sess.connect('r/' + roomId); }
+-    catch (e) {
+-      onEvent({ type: 'net-status', online: false, label: 'could not reach the server — try again' });
+-      return { code: roomId, online: false, session: sess };
++    // the Render free tier sleeps — the first dial can fail while it wakes.
++    // WAKE FIRST (healthz retry loop), then connect, then ONE retry: a join
++    // failure needs the whole server asleep AND the wake loop dead to happen.
++    psWake(90000);
++    let up = false;
++    for (let tries = 0; tries < 2; tries++) {
++      try { await sess.connect('r/' + roomId); up = true; break; }
++      catch (e) {
++        onEvent({ type: 'net-status', online: false, label: tries === 0 ? 'the server is waking up — holding on…' : 'could not reach the server — try again' });
++        if (tries === 0) await psWake(90000);
++      }
+@@ -2216,0 +2349 @@
++    if (!up) { try { sessionStorage.removeItem('elemental.rejoin'); } catch (e) {} return { code: roomId, online: false, session: sess }; }
+@@ -2219,0 +2353,13 @@
++    // AUTO-RECONNECT HOOK: whenever the pipe dies and comes back (wifi blip,
++    // Render restart, phone sleep), re-announce hello with the SAME id — the
++    // server clears the reconnect-grace flag, keeps the team seat, and every
++    // peer's snapshots/hits flow to us again. Movement sync self-heals from the
++    // first incoming snapshot (dead reckoning + interpolation buffer).
++    sess.onRestored = () => {
++      try {
++        const cc = this.handlers.cfg || {};
++        sess.send({ t: 'hello', id: sess.id, name: cc.name, mode: cc.mode, team: cc.team, bo: cc.bo, role: this.role, avatar: this.avatarUrl || null, av: this.avatarBytes ? 1 : 0, auto: cc.auto ? 1 : 0 });
++      } catch (e) {}
++      if (typeof G === 'undefined' || G.mode !== 'match') this._startHelloLoop();
++      onEvent({ type: 'net-status', online: true, label: 'connection restored — syncing world state…' });
++    };
+@@ -2300,0 +2447,2 @@
++        // The OLD topic is dropped from the client's subscription set too, so a
++        // later auto-reconnect re-subscribes the RIGHT room only.
+@@ -2303,0 +2452 @@
++          const oldTopic = rs.topic;
+@@ -2304,0 +2454 @@
++          if (rs.client && oldTopic && oldTopic !== rs.topic) { try { rs.client.unsubscribe(oldTopic); } catch (e) {} }
+@@ -2305,0 +2456 @@
++          try { sessionStorage.setItem('elemental.rejoin', JSON.stringify({ room: m.room, ts: Date.now() })); } catch (e) {}
+@@ -2439,0 +2591,3 @@
++    // an INTENTIONAL leave clears the reload-rejoin seat — only UNEXPECTED
++    // reloads (crash, GPU watchdog) are allowed to auto-rejoin
++    try { sessionStorage.removeItem('elemental.rejoin'); } catch (e) {}
+@@ -7535,5 +7689,228 @@
+-const CITY_MAP_NAME = 'Modern.City.Map.gltf';
+-const CITY_MAP_SERVER_URI = PS_ORIGIN + '/map/' + CITY_MAP_NAME;  // the cloud game server streams it (cached from GitHub)
+-const CITY_MAP_LOCAL_URI = '/map/' + CITY_MAP_NAME;               // same-origin copy when this page IS the cloud server
+-const CITY_MAP_CLOUD_URI = 'https://github.com/jadenlamarmartin-ops/Elemental/releases/download/Map/' + CITY_MAP_NAME; // direct download fallback
+-const CITY_MAP_LOAD_TIMEOUT_MS = 12 * 60 * 1000;       // ~548 MB over slow links — be patient
++const CITY_MAP_GLB = 'Modern.City.Map.glb';
++const CITY_MAP_RAW = 'Modern.City.Map.gltf';             // legacy JSON asset — last-resort fallback only
++const CITY_MAP_GH = 'https://github.com/jadenlamarmartin-ops/Elemental/releases/download/Map/';
++function cityMapSources() {
++  const same = (typeof location !== 'undefined') && location.origin === PS_ORIGIN;
++  const list = [];
++  const add = (uri, label) => list.push([uri, label]);
++  if (same) add('/map/' + CITY_MAP_GLB, 'this origin');
++  add(PS_ORIGIN + '/map/' + CITY_MAP_GLB, 'the cloud game server');
++  add(CITY_MAP_GH + CITY_MAP_GLB, 'the GitHub release');
++  if (same) add('/map/' + CITY_MAP_RAW, 'this origin');
++  add(PS_ORIGIN + '/map/' + CITY_MAP_RAW, 'the cloud game server');
++  add(CITY_MAP_GH + CITY_MAP_RAW, 'the GitHub release');
++  return list;
++}
++
++// ── map byte cache: OPFS (streaming partial + final) → IndexedDB → memory ──
++function cityCacheKey(uri) {
++  let h = 0;
++  for (let i = 0; i < uri.length; i++) h = (h * 31 + uri.charCodeAt(i)) | 0;
++  return 'city_' + (h >>> 0).toString(36) + '_' + uri.length.toString(36);
++}
++async function cityOpfsDir() {
++  try {
++    if (!navigator.storage || !navigator.storage.getDirectory) return null;
++    const root = await navigator.storage.getDirectory();
++    return await root.getDirectoryHandle('elemental-map', { create: true });
++  } catch (e) { return null; }
++}
++const _cityIdb = { p: null };
++function cityIdb() {
++  if (_cityIdb.p) return _cityIdb.p;
++  _cityIdb.p = new Promise((res) => {
++    try {
++      const rq = indexedDB.open('elemental-map', 1);
++      rq.onupgradeneeded = () => rq.result.createObjectStore('files');
++      rq.onsuccess = () => res(rq.result);
++      rq.onerror = () => res(null);
++    } catch (e) { res(null); }
++  });
++  return _cityIdb.p;
++}
++async function cityIdbGet(key) {
++  const db = await cityIdb();
++  if (!db) return null;
++  return new Promise((res) => {
++    try {
++      const tx = db.transaction('files', 'readonly');
++      const rq = tx.objectStore('files').get(key);
++      rq.onsuccess = () => res(rq.result || null);
++      rq.onerror = () => res(null);
++    } catch (e) { res(null); }
++  });
++}
++async function cityIdbSet(key, blob) {
++  const db = await cityIdb();
++  if (!db) return;
++  try { const tx = db.transaction('files', 'readwrite'); tx.objectStore('files').put(blob, key); } catch (e) {}
++}
++// cached finished map: { bytes, etag } — validated against the server's ETag
++// (the server ETags the map with its content hash) so a re-uploaded map is
++// picked up automatically instead of serving a stale skyline forever
++async function cityCacheGet(uri) {
++  const key = cityCacheKey(uri);
++  const dir = await cityOpfsDir();
++  if (dir) {
++    try {
++      const fh = await dir.getFileHandle(key + '.bin');
++      const meta = JSON.parse(await (await (await dir.getFileHandle(key + '.meta')).getFile()).text());
++      const f = await fh.getFile();
++      if (f.size === meta.size) return { blob: f, etag: meta.etag };
++    } catch (e) {}
++  }
++  const blob = await cityIdbGet(key);
++  if (blob && blob.size) {
++    let etag = null;
++    try { etag = JSON.parse(await cityIdbGet(key + '.meta') || 'null'); } catch (e) {}
++    return { blob, etag: etag && etag.etag ? etag.etag : null };
++  }
++  return null;
++}
++async function cityCachePut(uri, blob, etag) {
++  const key = cityCacheKey(uri);
++  const dir = await cityOpfsDir();
++  if (dir) {
++    try {
++      const fh = await dir.getFileHandle(key + '.bin', { create: true });
++      const w = await fh.createWritable();
++      await w.write(blob); await w.close();
++      const mh = await dir.getFileHandle(key + '.meta', { create: true });
++      const mw = await mh.createWritable();
++      await mw.write(JSON.stringify({ size: blob.size, etag: etag || null, t: Date.now() })); await mw.close();
++      // keep the IndexedDB copy OUT (OPFS copy is authoritative) — but drop any
++      // stale IDB copy so old builds do not resurrect deleted maps
++      return;
++    } catch (e) { /* fall through to IDB */ }
++  }
++  await cityIdbSet(key, blob);
++  await cityIdbSet(key + '.meta', JSON.stringify({ etag: etag || null }));
++}
++async function cityCacheDrop(uri) {
++  const key = cityCacheKey(uri);
++  const dir = await cityOpfsDir();
++  if (dir) {
++    for (const suffix of ['.bin', '.meta', '.part', '.part.meta']) {
++      try { await dir.removeEntry(key + suffix); } catch (e) {}
++    }
++  }
++}
++
++// HEAD the source (cheap, no body) to learn its ETag + size — used to validate
++// a cached copy and to size the progress bar before the first byte arrives
++async function cityProbe(uri) {
++  try {
++    const r = await fetch(uri, { method: 'HEAD', mode: 'cors', cache: 'no-store' });
++    if (!r.ok) return null;
++    return { etag: r.headers.get('etag') || null, size: Number(r.headers.get('content-length') || 0) };
++  } catch (e) { return null; }
++}
++
++// STREAMED + RESUMABLE map download.OPFS keeps the .part file across attempts
++// (and across page reloads), so a dropped 400 MB download at 92% does NOT start
++// over — the next attempt sends `Range: bytes=<have>-` and the server streams
++// only the missing tail. Without OPFS the attempt still retries in memory.
++async function cityStreamBytes(uri, onProgress, probe) {
++  const dir = await cityOpfsDir();
++  const key = cityCacheKey(uri);
++  let fh = null;
++  let have = 0;
++  let etag = probe ? probe.etag : null;
++  let total = probe ? probe.size : 0;
++  if (dir) {
++    try { fh = await dir.getFileHandle(key + '.part', { create: true }); } catch (e) { fh = null; }
++    if (fh) {
++      try { have = (await fh.getFile()).size; } catch (e) { have = 0; }
++      try {
++        const meta = JSON.parse(await (await (await dir.getFileHandle(key + '.part.meta')).getFile()).text());
++        if (meta.etag && etag && meta.etag !== etag) {          // remote changed under us — restart clean
++          await cityCacheDrop(uri);
++          have = 0;
++        } else if (meta.etag) etag = meta.etag;
++      } catch (e) {}
++    }
++  }
++  const chunks = [];                       // memory fallback path
++  let stall = null;
++  let ctl = null;
++  const armStall = () => {                 // abort the attempt when no bytes flow for 90 s
++    if (stall) clearTimeout(stall);
++    stall = setTimeout(() => { if (ctl) try { ctl.abort('stall'); } catch (e) {} }, 90000);
++  };
++  for (let attempt = 1; attempt <= 12; attempt++) {
++    let recv = 0;
++    ctl = new AbortController();
++    armStall();
++    try {
++      const headers = {};
++      if (have > 0) headers.Range = 'bytes=' + have + '-';
++      const res = await fetch(uri, { headers, mode: 'cors', signal: ctl.signal });
++      if (res.status === 200 && have > 0) {                 // server ignored Range — restart clean
++        have = 0; chunks.length = 0;
++        if (fh) { try { const w = await fh.createWritable(); await w.truncate(0); await w.close(); } catch (e) {} }
++      }
++      if (res.status !== 200 && res.status !== 206) throw new Error('HTTP ' + res.status);
++      const remoteEtag = res.headers.get('etag');
++      if (remoteEtag) {
++        if (etag && remoteEtag !== etag && have > 0) {      // resumed the WRONG file — restart
++          have = 0; chunks.length = 0;
++          if (fh) { try { const w = await fh.createWritable(); await w.truncate(0); await w.close(); } catch (e) {} }
++        }
++        etag = remoteEtag;
++      }
++      total = res.status === 206
++        ? Number(String(res.headers.get('content-range') || '').split('/')[1]) || total
++        : Number(res.headers.get('content-length') || 0) + have || total;
++      const reader = res.body ? res.body.getReader() : null;
++      if (!reader) throw new Error('no stream body');
++      let w = null;
++      if (fh && have === recv && have === 0) { try { w = await fh.createWritable(); } catch (e) { w = null; } }
++      else if (fh && have > 0) { try { w = await fh.createWritable({ keepExistingData: true }); await w.write({ type: 'seek', position: have }); } catch (e) { w = null; } }
++      for (;;) {
++        const { done, value } = await reader.read();
++        if (done) break;
++        recv += value.length;
++        if (w) {
++          try { await w.write(value); }
++          catch (e) {
++            // the OPFS writer died mid-download: close it, forget the memory
++            // chunks (they would duplicate bytes the resume re-sends), and let
++            // the catch below resume from the file's actual size
++            try { await w.close(); } catch (e2) {}
++            w = null; chunks.length = 0;
++          }
++        }
++        else chunks.push(value);
++        armStall();                        // fresh 90 s stall window per chunk
++        onProgress && onProgress(total ? Math.min(0.999, (have + recv) / total) : 0, have + recv, total);
++      }
++      if (stall) { clearTimeout(stall); stall = null; }
++      const doneBytes = have + recv;
++      if (total && doneBytes < total) throw new Error('short read: ' + doneBytes + '/' + total);
++      // finalize: read the completed bytes back
++      let blob;
++      if (w) { await w.close(); w = null; blob = await (await fh.getFile()).slice(); }
++      else blob = new Blob(chunks);
++      if (total && blob.size !== total) throw new Error('size mismatch: ' + blob.size + ' vs ' + total);
++      // clear the .part — the finished blob is cached by the caller
++      if (dir) { try { await dir.removeEntry(key + '.part'); } catch (e) {} try { await dir.removeEntry(key + '.part.meta'); } catch (e) {} }
++      return { blob, etag };
++    } catch (e) {
++      if (stall) { clearTimeout(stall); stall = null; }
++      // refresh `have` from the partial and retry with Range resume
++      if (fh) { try { have = (await fh.getFile()).size; } catch (e2) {} }
++      if (!fh) { have += recv; }                            // memory path grows by what we got
++      onProgress && onProgress(total ? Math.min(0.999, have / total) : 0, have, total);
++      console.warn('[city-map] download interrupted (' + ((e && e.message) || e) + ') — resuming from ' + have + ' B');
++      if (dir && fh && etag) {
++        try {
++          const mh = await dir.getFileHandle(key + '.part.meta', { create: true });
++          const mw = await mh.createWritable();
++          await mw.write(JSON.stringify({ etag })); await mw.close();
++        } catch (e2) {}
++      }
++      await new Promise((r) => setTimeout(r, Math.min(400 * attempt, 2500)));
++    }
++  }
++  throw new Error('map download kept failing');
++}
+@@ -7541 +7918,2 @@
+-function loadCityMapFrom(uri, onProgress) {
++async function cityParseGLB(blob) {
++  const bytes = await blob.arrayBuffer();
+@@ -7543,4 +7921,19 @@
+-    makeGLTFLoader().load(uri, res, (ev) => {
+-      onProgress && onProgress(ev.total ? Math.min(0.999, ev.loaded / ev.total) : 0);
+-    }, rej);
+-  }), CITY_MAP_LOAD_TIMEOUT_MS);
++    makeGLTFLoader().parse(bytes, '', res, rej);
++  }), 8 * 60 * 1000, 'city map parse');
++}
++
++async function loadCityMapFrom(uri, onProgress) {
++  const probe = await cityProbe(uri);
++  const cached = await cityCacheGet(uri);
++  if (cached) {
++    if (!probe || !probe.etag || !cached.etag || probe.etag === cached.etag) {
++      console.log('[city-map] using cached download (' + Math.round(cached.blob.size / 1048576) + ' MB)');
++      onProgress && onProgress(1, cached.blob.size, cached.blob.size);
++      return cityParseGLB(cached.blob);
++    }
++    await cityCacheDrop(uri);                              // map was re-uploaded — refetch
++  }
++  const { blob, etag } = await cityStreamBytes(uri, (p, b, t) => onProgress && onProgress(p), probe);
++  onProgress && onProgress(0.999, blob.size, blob.size);
++  await cityCachePut(uri, blob, etag);
++  return cityParseGLB(blob);
+@@ -7550,5 +7942,0 @@
+-  const sources = [
+-    [CITY_MAP_SERVER_URI, 'the cloud game server'],
+-    [CITY_MAP_LOCAL_URI, 'this origin'],
+-    [CITY_MAP_CLOUD_URI, 'the GitHub release'],
+-  ];
+@@ -7557 +7945 @@
+-  for (const [uri, label] of sources) {
++  for (const [uri, label] of cityMapSources()) {
+@@ -7584,0 +7973 @@
++    G.cityMap = map;                                       // was NEVER assigned — every rejoin re-downloaded AND re-stacked the whole city
+@@ -13110,0 +13500,12 @@
++    // RELOAD REJOIN: a crash, the GPU watchdog or an accidental refresh in the
++    // middle of a public match lands the player back in their room instead of
++    // the menu — with the stable tab id + the server's reconnect grace, their
++    // seat (team, drones, round state) was held the whole time.
++    try {
++      const rj = JSON.parse(sessionStorage.getItem('elemental.rejoin') || 'null');
++      if (rj && rj.room && Date.now() - rj.ts < 150000 && G.mode === 'menu') {
++        sessionStorage.removeItem('elemental.rejoin');
++        UI.toast('Back online — rejoining your public server…', 3000);
++        setTimeout(() => { if (G.mode === 'menu' && !Net.session) this.netPublicJoin({ id: rj.room, name: rj.name || 'Modern City', players: 0, cap: 18, full: false }, true); }, 400);
++      }
++    } catch (e) {}
+@@ -13561,0 +13963,8 @@
++        // RECONNECT VISIBILITY: the server flags a dropped player's seat with
++        // `rc` while it is held open (reconnect grace). Tell the room who is
++        // coming back, and who just made it.
++        const rcNames = (ev.lobby.players || []).filter((p) => p.rc).map((p) => p.name);
++        const rcKey = rcNames.join(',');
++        if (rcKey && rcKey !== this._lastRcKey) UI.toast(rcKey + ' lost connection — seat held for them…', 3200);
++        else if (!rcKey && this._lastRcKey && G.mode === 'match') UI.toast(this._lastRcKey + ' is back in the fight', 2400);
++        this._lastRcKey = rcKey;
+@@ -15489,0 +15899,10 @@
++    }
++    // ROSTER HEARTBEAT: the discovery hello loop stops once the match starts,
++    // and snapshots alone were not telling the public server we are alive —
++    // its 45 s prune silently deleted EVERY player mid-match. A tiny 'hb' every
++    // 10 s keeps the server-side seat fresh (the server also touches lastSeen
++    // on every snapshot now — this is the belt-and-braces layer).
++    this._hbT = (this._hbT || 0) - dt;
++    if (this._hbT <= 0) {
++      this._hbT = 10;
++      try { Net.session.send({ t: 'hb', id: Net.session.id }); } catch (e) {}
