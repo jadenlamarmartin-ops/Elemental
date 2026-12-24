@@ -60,7 +60,7 @@ const MAP_URL = process.env.MAP_URL
 
 const MAP_NAME = decodeURIComponent(new URL(MAP_URL).pathname.split('/').pop() || 'Modern.City.Map.gltf');
 const MAP_SHA256 = (process.env.MAP_SHA256
-  || '06482388e23035c95d4d51251066023140b405eaf07f9789c665fe45c4c432eb').trim().toLowerCase();
+  || 'aea4253805ef759c8891a99149fa670a5826accac62961d9cfa0d4a31adf5035').trim().toLowerCase();
 const VERIFY = MAP_SHA256 !== 'skip' && /^[0-9a-f]{64}$/.test(MAP_SHA256);
 
 const PORT = Number(process.env.PORT || 3000);
