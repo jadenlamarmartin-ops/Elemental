@@ -1727,18 +1727,21 @@ class LocalSession extends BaseSession {
   destroy() { clearInterval(this._iv); this.bc.close(); }
 }
 
-// Online: public MQTT brokers (cross-device)
+// ── CLOUD GAME SERVER (Render) ──────────────────────────────────────────────
+// Every multiplayer room and every public server lives on THIS fixed
+// deployment. The address never depends on where the page is served from.
+const PS_ORIGIN = 'https://elemental-nyg3.onrender.com';
+const PS_WS = 'wss://elemental-nyg3.onrender.com/mqtt';
+
+// Online: our cloud MQTT relay (cross-device)
 class OnlineSession extends BaseSession {
   constructor(brokerIdx = 0) {
     super();
     this.kind = 'online';
-    // order matters: index 0 is the default relay. HiveMQ first — it is the
-    // only endpoint verified reachable when the EMQX public brokers were down.
+    // one fixed relay: our cloud server hosts the same MQTT wire protocol and
+    // serves BOTH private multiplayer rooms (codes) and the public city rooms.
     this.brokers = [
-      'wss://broker.hivemq.com:8884/mqtt',
-      'wss://broker.emqx.io:8084/mqtt',
-      'wss://broker-cn.emqx.io:8084/mqtt',
-      'wss://test.mosquitto.org:8081/',
+      PS_WS,
     ];
     this.bi = brokerIdx;
     this.baseTopic = 'elem-v1/';
@@ -2192,7 +2195,7 @@ const Net = {
     this.handlers = { onEvent, cfg };
     this.room = roomId; this.role = 'guest';
     const sess = new OnlineSession(0);
-    sess.customUrl = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/mqtt';
+    sess.customUrl = PS_WS;   // public rooms live on the cloud server, not on this page's origin
     this._attach(sess, 'public');
     onEvent({ type: 'net-status', online: false, label: 'connecting to server ' + roomId + '…' });
     try { await sess.connect('r/' + roomId); }
@@ -2201,7 +2204,7 @@ const Net = {
       return { code: roomId, online: false, session: sess };
     }
     const c = cfg || {};
-    sess.send({ t: 'hello', id: sess.id, name: c.name, mode: c.mode, team: c.team, bo: c.bo, role: 'guest', avatar: this.avatarUrl || null, av: this.avatarBytes ? 1 : 0 });
+    sess.send({ t: 'hello', id: sess.id, name: c.name, mode: c.mode, team: c.team, bo: c.bo, role: 'guest', avatar: this.avatarUrl || null, av: this.avatarBytes ? 1 : 0, auto: c.auto ? 1 : 0 });
     this._startHelloLoop();    // keep announcing; the server syncs lobby + start back
     onEvent({ type: 'net-status', online: true, label: 'server ' + roomId + ' — syncing world state…' });
     return { code: roomId, online: true, session: sess };
@@ -2231,7 +2234,7 @@ const Net = {
     this._helloIv = setInterval(() => {
       if (!this.session || !this.room) { this._stopHelloLoop(); return; }
       const c = this.handlers.cfg || {};
-      this.session.send({ t: 'hello', id: this.session.id, name: c.name, mode: c.mode, team: c.team, bo: c.bo, role: this.role, av: this.avatarBytes ? 1 : 0 });
+      this.session.send({ t: 'hello', id: this.session.id, name: c.name, mode: c.mode, team: c.team, bo: c.bo, role: this.role, av: this.avatarBytes ? 1 : 0, auto: c.auto ? 1 : 0 });
     }, 2500);
   },
   _stopHelloLoop() { if (this._helloIv) { clearInterval(this._helloIv); this._helloIv = null; } },
@@ -2280,6 +2283,20 @@ const Net = {
         break;
       }
       case 'avc': this.recvAvatarChunk(m); break;
+      case 'reassign': {
+        // RANDOM JOIN OVERFLOW — every listed room was full when our hello
+        // landed, so the server opened (or picked) the next room and moved our
+        // socket there. Follow it: switch topics so our state reaches the room.
+        this.room = m.room;
+        const rs = this.session;
+        if (rs) {
+          rs.topic = rs.baseTopic + 'r/' + m.room;
+          try { const p = rs.client.subscribe(rs.topic); if (p && p.catch) p.catch(() => {}); } catch (e) { /* best-effort resub */ }
+        }
+        ev({ type: 'net-status', online: true, label: 'all listed servers were full — placed in ' + (m.name || m.room) });
+        break;
+      }
+      case 'roomfull': ev({ type: 'ps-roomfull' }); break;
       case 'lobby': ev({ type: 'lobby', lobby: m.lobby }); break;
       case 'start': this._stopHelloLoop(); ev({ type: 'start', ...m }); break;
       case 'ready': ev({ type: 'ready', id: m.id }); break;
@@ -13350,6 +13367,13 @@ const Game = {
         if (!Net.room && !this.lobby) UI.showScreen('mp');
         break;
       }
+      case 'ps-roomfull': {
+        // CHOOSE SERVER pick lost the race — that room filled before our hello
+        this.setPsStatus('That server just filled up — pick another one');
+        UI.showScreen('ps');
+        Net.disconnect();
+        break;
+      }
       case 'paired': {
         if (!Net.session) break;                    // no session (solo) — nothing to pair
         // RE-PAIR GUARD: a reconnect or redial can re-emit 'paired' while a match
@@ -13844,7 +13868,7 @@ const Game = {
   // ── PUBLIC SERVERS UI ──
   setPsStatus(t) { const el = $('ps-status'); if (el) el.textContent = t || ''; },
   async publicFetchServers() {
-    const r = await fetch('/api/servers', { cache: 'no-store' });
+    const r = await fetch(PS_ORIGIN + '/api/servers', { cache: 'no-store' });
     return (await r.json()).servers || [];
   },
   renderPsList(list, rooms) {
@@ -13882,21 +13906,26 @@ const Game = {
         }, 3000);
       }
     } catch (e) {
-      list.innerHTML = '<div class="ps-row"><span class="ps-meta">server list unreachable — is server.mjs running?</span></div>';
+      list.innerHTML = '<div class="ps-row"><span class="ps-meta">server list unreachable — the cloud server may be waking up, try again</span></div>';
     }
   },
   async publicJoinRandom() {
+    // FIRST-COME-FIRST-SERVED, decided by the cloud server: it answers with the
+    // first room that still has a free seat (oldest first) and OPENS a brand
+    // new room when every room is full — a full world never blocks joining.
+    // If the room fills between the answer and our hello, the server reassigns
+    // us at hello time, so concurrent presses can never fail.
     this.setPsStatus('Finding a server…');
     try {
-      const rooms = (await this.publicFetchServers()).filter((s) => !s.full);
-      if (!rooms.length) { this.setPsStatus('All servers are full — try again shortly'); return; }
-      const room = rooms[(Math.random() * rooms.length) | 0];
-      this.netPublicJoin(room);
+      const r = await fetch(PS_ORIGIN + '/api/join-random', { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const room = await r.json();
+      this.netPublicJoin(room, true);
     } catch (e) {
-      this.setPsStatus('Cannot reach the server list — is server.mjs running?');
+      this.setPsStatus('Cannot reach the cloud server — try again shortly');
     }
   },
-  async netPublicJoin(room) {
+  async netPublicJoin(room, auto) {
     if (!room || !room.id) return;
     const name = ($('ps-name').value.trim() || (this.mpCfg && this.mpCfg.name) || 'Bender').slice(0, 14);
     try { localStorage.setItem('elemental.psname', name); } catch (e) {}
@@ -13904,7 +13933,7 @@ const Game = {
     this.mpCfg.name = name;
     this.lobby = null; this.isMatchHost = false;
     this.setPsStatus('Joining ' + room.name + '…');
-    await Net.publicJoin({ ...this.mpCfg, mode: 2, bo: 7, fillBots: false, public: true }, (ev) => {
+    await Net.publicJoin({ ...this.mpCfg, mode: 2, bo: 7, fillBots: false, public: true, auto: !!auto }, (ev) => {
       if (ev.type === 'net-status') this.setPsStatus(ev.label || '');
       this.onNetEvent(ev);
     }, room.id);

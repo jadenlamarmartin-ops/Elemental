@@ -353,6 +353,7 @@ async function route(req, res) {
   if (p === '/' || p === '/index.html') return serveGame(req, res);
   if (p === '/healthz') return json(res, 200, { ok: true, map: publicState() });
   if (p === '/api/servers') return json(res, 200, serversPublicState());
+  if (p === '/api/join-random') return json(res, 200, joinRandomRoom());
   if (p === '/api/map/status') return json(res, 200, publicState());
   if (p === '/map') { res.writeHead(302, { Location: `/map/${MAP_NAME}` }); res.end(); return; }
   if (p === `/map/${MAP_NAME}`) return serveMap(req, res);
@@ -464,6 +465,33 @@ for (let i = 1; i <= PUB_ROOM_COUNT; i++) {
     players: new Map(), orderSeq: 0, botSeq: 0 };
   rooms.set(id, room);
   PUB_TOPICS.set(topic, room);
+}
+
+let roomSeq = PUB_ROOM_COUNT;           // city-01..08 pre-created; more open on demand
+// FIRST-COME-FIRST-SERVED + AUTO-CREATE: join-random hands back the first room
+// with a free seat (oldest first). When EVERY room is at the cap, a fresh room
+// opens instead of turning joiners away. Node's single event loop serializes
+// concurrent requests and hellos, so placement order == arrival order and a
+// burst of joiners can never error out.
+function createRoom() {
+  const n = ++roomSeq;
+  const id = 'city-' + String(n).padStart(2, '0');
+  const topic = 'elem-v1/r/' + id;
+  const room = { id, topic, name: 'Modern City ' + String(n).padStart(2, '0'),
+    players: new Map(), orderSeq: 0, botSeq: 0 };
+  rooms.set(id, room);
+  PUB_TOPICS.set(topic, room);
+  log(`[room] opened ${room.name} — all existing rooms were full`);
+  return room;
+}
+function firstRoomWithSeat() {
+  for (const room of rooms.values()) if (room.players.size < PUB_ROOM_CAP) return room;
+  return createRoom();
+}
+function joinRandomRoom() {
+  const room = firstRoomWithSeat();
+  return { id: room.id, name: room.name, players: room.players.size,
+    cap: PUB_ROOM_CAP, full: false };
 }
 
 function serversPublicState() {
@@ -635,7 +663,32 @@ function roomSniff(st, topic, payloadStr) {
   if (m && m.t === 'hello' && m.id) {
     const known = room.players.get(m.id);
     if (!known) {
-      if (room.players.size >= PUB_ROOM_CAP) return;      // room full — relay only
+      if (room.players.size >= PUB_ROOM_CAP) {
+        if (m.auto) {
+          // RANDOM JOIN on a room that filled between /api/join-random and this
+          // hello. No error: place the joiner in the first room with a free
+          // seat (or open a new one) and move their socket subscription there.
+          const target = firstRoomWithSeat();
+          const oldSet = topicSubs.get(topic);
+          if (oldSet) oldSet.delete(st);
+          st.subs.delete(topic);
+          let tset = topicSubs.get(target.topic);
+          if (!tset) { tset = new Set(); topicSubs.set(target.topic, tset); }
+          tset.add(st);
+          st.subs.add(target.topic);
+          st.roomId = target.id;
+          st.playerId = m.id;
+          target.players.set(m.id, { id: m.id, name: String(m.name || 'Bender').slice(0, 14),
+            avatar: typeof m.avatar === 'string' ? m.avatar : null, bot: false, team: null,
+            order: target.orderSeq++, lastSeen: Date.now() });
+          wsSend(st, wsEncode(2, mqttPublishFrame(topic, JSON.stringify({ t: 'reassign', room: target.id, name: target.name }))));
+          log(`[room] ${room.name}: ${String(m.name || m.id).slice(0, 14)} redirected to ${target.name} (full)`);
+          roomEmit(target);
+          return;
+        }
+        wsSend(st, wsEncode(2, mqttPublishFrame(topic, JSON.stringify({ t: 'roomfull' }))));
+        return;                                           // explicit pick on a full room — inform + relay only
+      }
       room.players.set(m.id, { id: m.id, name: String(m.name || 'Bender').slice(0, 14),
         avatar: typeof m.avatar === 'string' ? m.avatar : null, bot: false, team: null,
         order: room.orderSeq++, lastSeen: Date.now() });
@@ -768,7 +821,7 @@ server.listen(PORT, HOST, () => {
   log(`   map status   : ${bases[0]}/api/map/status`);
   log(`   cache file   : ${MAP_PATH}`);
   log(`   upstream     : ${MAP_URL}`);
-  log(`   public servers: ${bases[0]}/api/servers  (${PUB_ROOM_COUNT} cloud city rooms, cap ${PUB_ROOM_CAP})`);
+  log(`   public servers: ${bases[0]}/api/servers  (${PUB_ROOM_COUNT} base rooms, cap ${PUB_ROOM_CAP}, more open automatically when full)`);
   log(`   integrity    : ${VERIFY ? 'sha256 ' + MAP_SHA256.slice(0, 12) + '…' : 'skipped'}`);
   if (!CLIENT_HTML) logErr('   ⚠ no game client HTML found — drop index.html next to server.mjs or set CLIENT_HTML');
   log('─────────────────────────────────────────────────────────────');
