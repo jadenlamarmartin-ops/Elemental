@@ -1159,7 +1159,18 @@ function mqttPacketIn(st, type, flags, body) {
     const tl = body.readUInt16BE(0);
     if (2 + tl > body.length) return;
     const topic = body.subarray(2, 2 + tl).toString('utf8');
-    const payload = body.subarray(2 + tl);
+    let payload = body.subarray(2 + tl);
+    // CHAT GUARD: profanity is masked at the relay — a hand-edited client cannot
+    // sneak raw curse text past the room (the client masks too; this is the net)
+    if (PUB_TOPICS.has(topic)) {
+      try {
+        const cm = JSON.parse(payload.toString('utf8'));
+        if (cm && cm.t === 'chat' && typeof cm.txt === 'string' && cm.txt) {
+          cm.txt = maskChat(cm.txt).slice(0, 120);
+          payload = Buffer.from(JSON.stringify(cm));
+        }
+      } catch {}
+    }
     const set = topicSubs.get(topic);
     if (set && set.size) {
       const frame = wsEncode(2, mqttPublishFrame(topic, payload.toString('utf8')));
@@ -1189,6 +1200,33 @@ function mqttPacketIn(st, type, flags, body) {
 }
 
 // ── room authority ──────────────────────────────────────────────────────────────
+// ── chat profanity mask (server side) ──
+const _PROF = ['fuck','fuk','fck','fux','shit','sh1t','sht','bitch','b1tch','bch','bastard','asshole','arsehole',
+  'cunt','kunt','dick','dik','cock','pussy','pussi','twat','slut','whore','hoer','nigger','nigga','faggot','fag',
+  'retard','rape','rapist','motherfucker','wanker','wank','prick','bollocks','kys','tramp','skank'];
+const _PROFN = _PROF.map((w) => squishProf(w.replace(/[^a-z]/g, '')));
+function squishProf(w) { return w.replace(/(.)\1{1,}/g, '$1'); }
+function maskChat(raw) {
+  let t = String(raw || '').replace(/[\u0100-\uffff]/g, '').replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  const MASK = '#$%&!';
+  const out = [];
+  for (const tok of t.split(' ')) {
+    const norm = tok.toLowerCase()
+      .replace(/0/g, 'o').replace(/[1!|]/g, 'i').replace(/3/g, 'e').replace(/[4@]/g, 'a')
+      .replace(/[5$]/g, 's').replace(/7/g, 't').replace(/9/g, 'g')
+      .replace(/[^a-z]/g, '');
+    const squish = squishProf(norm);
+    const bad = _PROFN.includes(norm) || _PROFN.includes(squish)
+      || (norm.length >= 4 && _PROFN.some((p) => p === norm || p === squish || (p.length >= 4 && squish.includes(p))));
+    if (bad) {
+      const head = tok.replace(/[^A-Za-z]/g, '')[0] || tok[0];
+      out.push(head + MASK.slice(0, Math.max(3, tok.length - 1)));
+    } else out.push(tok);
+  }
+  return out.join(' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+}
+
 function roomBroadcast(room, obj) {
   const set = topicSubs.get(room.topic);
   if (!set || !set.size) return;
@@ -1231,6 +1269,7 @@ function roomSniff(st, topic, payloadStr) {
           st.playerId = m.id;
           target.players.set(m.id, { id: m.id, name: String(m.name || 'Bender').slice(0, 14),
             avatar: typeof m.avatar === 'string' ? m.avatar : null, bot: false, team: null,
+            elem: typeof m.elem === 'string' ? m.elem.slice(0, 16) : null,
             order: target.orderSeq++, lastSeen: Date.now(), rc: 0 });
           wsSend(st, wsEncode(2, mqttPublishFrame(topic, JSON.stringify({ t: 'reassign', room: target.id, name: target.name }))));
           log(`[room] ${room.name}: ${String(m.name || m.id).slice(0, 14)} redirected to ${target.name} (full)`);
@@ -1242,11 +1281,13 @@ function roomSniff(st, topic, payloadStr) {
       }
       room.players.set(m.id, { id: m.id, name: String(m.name || 'Bender').slice(0, 14),
         avatar: typeof m.avatar === 'string' ? m.avatar : null, bot: false, team: null,
+        elem: typeof m.elem === 'string' ? m.elem.slice(0, 16) : null,
         order: room.orderSeq++, lastSeen: Date.now(), rc: 0 });
       log(`[room] ${room.name}: +${String(m.name || m.id).slice(0, 14)} (${room.players.size} in room)`);
     } else {
       known.name = String(m.name || known.name).slice(0, 14);
       if (typeof m.avatar === 'string' && m.avatar) known.avatar = m.avatar;
+      if (typeof m.elem === 'string' && m.elem) known.elem = m.elem.slice(0, 16);
       known.lastSeen = Date.now();
       if (known.rc) {
         known.rc = 0;
@@ -1289,7 +1330,7 @@ function roomEmit(room) {
   const roster = [...room.players.values()].sort((a, b) => a.order - b.order)
     .map((p) => ({ id: p.id, name: p.name, team: p.team, bot: !!p.bot,
       botElem: p.botElem || 'random', botDiff: p.botDiff || 2, avatar: p.avatar || null,
-      rc: !!p.rc }));
+      elem: p.elem || null, rc: !!p.rc }));
   const hostId = humans.length ? (humans.find((h) => !h.rc) || humans[0]).id : '';
   const lobby = { hostId, players: roster, mode: Math.max(2, roster.length), bo: PUB_BO,
     fillBots: false, code: room.id, public: true };
