@@ -352,6 +352,7 @@ async function route(req, res) {
 
   if (p === '/' || p === '/index.html') return serveGame(req, res);
   if (p === '/healthz') return json(res, 200, { ok: true, map: publicState() });
+  if (p === '/api/servers') return json(res, 200, serversPublicState());
   if (p === '/api/map/status') return json(res, 200, publicState());
   if (p === '/map') { res.writeHead(302, { Location: `/map/${MAP_NAME}` }); res.end(); return; }
   if (p === `/map/${MAP_NAME}`) return serveMap(req, res);
@@ -433,6 +434,308 @@ async function serveMap(req, res) {
   rs.pipe(res);
 }
 
+
+// ─── public "cloud servers": built-in MQTT broker + room authority ─────────────
+// The game client already ships an MQTT-over-WebSocket relay transport
+// (OnlineSession). Instead of pointing it at a public broker, public servers
+// point it HERE: server.mjs hosts the rooms, owns the roster (names, teams,
+// drones), assigns the match "brain" (the client that simulates bots + drives
+// rounds) and re-syncs everyone with lobby + start broadcasts. Nobody owns a
+// room — joining is server-mediated, rooms persist across players.
+// Wire format is minimal MQTT 3.1.1 (QoS 0): CONNECT/CONNACK, SUBSCRIBE/SUBACK,
+// PUBLISH routing, PINGREQ/PINGRESP, DISCONNECT.
+
+const PUB_ROOM_COUNT = 8;
+const PUB_ROOM_CAP = 18;
+const PUB_BO = 7;                       // score resets before "match end" — rooms never close
+const WS_MAX_FRAME = 512 * 1024;        // avatar chunks ride in ~64 KB publishes
+const MAX_SUBS_PER_CONN = 2;
+const MAX_SUBS_PER_TOPIC = PUB_ROOM_CAP + 8;
+
+const rooms = new Map();                // room id → room
+const PUB_TOPICS = new Map();           // mqtt topic → room
+const topicSubs = new Map();            // mqtt topic → Set(wsConn)
+const wsConns = new Set();
+
+for (let i = 1; i <= PUB_ROOM_COUNT; i++) {
+  const id = 'city-' + String(i).padStart(2, '0');
+  const topic = 'elem-v1/r/' + id;
+  const room = { id, topic, name: 'Modern City ' + String(i).padStart(2, '0'),
+    players: new Map(), orderSeq: 0, botSeq: 0 };
+  rooms.set(id, room);
+  PUB_TOPICS.set(topic, room);
+}
+
+function serversPublicState() {
+  const servers = [];
+  for (const room of rooms.values()) {
+    const humans = [...room.players.values()].filter((p) => !p.bot).length;
+    servers.push({ id: room.id, name: room.name, players: humans,
+      roster: room.players.size, cap: PUB_ROOM_CAP, full: room.players.size >= PUB_ROOM_CAP,
+      map: 'Modern City (cloud)', region: 'this server' });
+  }
+  return { servers, ts: Date.now() };
+}
+
+// ── websocket framing (RFC 6455, server side) ──────────────────────────────────
+function wsEncode(opcode, payload = Buffer.alloc(0)) {
+  const len = payload.length;
+  let head;
+  if (len < 126) { head = Buffer.from([0x80 | opcode, len]); }
+  else if (len < 65536) { head = Buffer.alloc(4); head[0] = 0x80 | opcode; head[1] = 126; head.writeUInt16BE(len, 2); }
+  else { head = Buffer.alloc(10); head[0] = 0x80 | opcode; head[1] = 127; head.writeBigUInt64BE(BigInt(len), 2); }
+  return Buffer.concat([head, payload]);
+}
+const wsSend = (st, buf) => { try { st.socket.write(buf); } catch { /* dying socket */ } };
+
+function wsHandleData(st, chunk) {
+  st.buf = Buffer.concat([st.buf, chunk]);
+  for (;;) {
+    if (st.buf.length < 2) return;
+    const b0 = st.buf[0];
+    const b1 = st.buf[1];
+    const fin = (b0 & 0x80) !== 0;
+    const opcode = b0 & 0x0f;
+    const masked = (b1 & 0x80) !== 0;
+    let len = b1 & 0x7f;
+    let off = 2;
+    if (len === 126) { if (st.buf.length < 4) return; len = st.buf.readUInt16BE(2); off = 4; }
+    else if (len === 127) { if (st.buf.length < 10) return; const big = st.buf.readBigUInt64BE(2); if (big > BigInt(WS_MAX_FRAME)) { wsCleanup(st); return; } len = Number(big); off = 10; }
+    if (len > WS_MAX_FRAME) { wsCleanup(st); return; }
+    const maskLen = masked ? 4 : 0;
+    if (st.buf.length < off + maskLen + len) return;
+    let payload = st.buf.subarray(off + maskLen, off + maskLen + len);
+    if (masked) {
+      const mask = st.buf.subarray(off, off + 4);
+      const un = Buffer.allocUnsafe(len);
+      for (let i = 0; i < len; i++) un[i] = payload[i] ^ mask[i & 3];
+      payload = un;
+    }
+    st.buf = st.buf.subarray(off + maskLen + len);
+    if (opcode === 0) {                                  // continuation frame
+      st.frags = st.frags ? Buffer.concat([st.frags, payload]) : payload;
+      if (fin) { const op = st.fragsOpcode || 2; st.fragsOpcode = null; wsHandleFrame(st, op, st.frags); st.frags = null; }
+      continue;
+    }
+    if (!fin) { st.frags = payload; st.fragsOpcode = opcode; continue; }
+    wsHandleFrame(st, opcode, payload);
+  }
+}
+
+function wsHandleFrame(st, opcode, payload) {
+  if (opcode === 8) {                                    // close
+    try { st.socket.write(wsEncode(8, payload.length >= 2 ? payload.subarray(0, 2) : Buffer.alloc(0))); } catch { /* ignore */ }
+    wsCleanup(st);
+    return;
+  }
+  if (opcode === 9) { wsSend(st, wsEncode(10, payload)); return; }   // ping → pong
+  if (opcode === 10) return;                             // pong
+  if (opcode === 1 || opcode === 2) mqttHandle(st, payload);         // text/binary → MQTT
+}
+
+// ── minimal MQTT 3.1.1 (QoS 0) ─────────────────────────────────────────────────
+function mqttVarint(len) {
+  const out = [];
+  do { let d = len % 128; len = (len / 128) | 0; if (len > 0) d |= 0x80; out.push(d); } while (len > 0);
+  return Buffer.from(out);
+}
+function mqttPacket(type, body, flags = 0) {
+  return Buffer.concat([Buffer.from([((type << 4) | (flags & 0x0f)) & 0xff]), mqttVarint(body.length), body]);
+}
+function mqttPublishFrame(topic, payloadStr) {
+  const t = Buffer.from(topic, 'utf8');
+  const tl = Buffer.alloc(2); tl.writeUInt16BE(t.length, 0);
+  return mqttPacket(3, Buffer.concat([tl, t, Buffer.from(payloadStr, 'utf8')]));
+}
+
+function mqttHandle(st, data) {
+  st.mbuf = st.mbuf ? Buffer.concat([st.mbuf, data]) : Buffer.from(data);
+  let pos = 0;
+  for (;;) {
+    if (pos >= st.mbuf.length) break;
+    const b0 = st.mbuf[pos];
+    let rl = 0;
+    let mult = 1;
+    let i = pos + 1;
+    let ok = false;
+    for (; i < st.mbuf.length && i - pos < 5; i++) {
+      const b = st.mbuf[i];
+      rl += (b & 0x7f) * mult; mult *= 128;
+      if (!(b & 0x80)) { ok = true; i++; break; }
+    }
+    if (!ok) break;
+    if (st.mbuf.length < i + rl) break;
+    try { mqttPacketIn(st, b0 >> 4, b0 & 0x0f, st.mbuf.subarray(i, i + rl)); }
+    catch (err) { logErr('[mqtt] packet error:', (err && err.message) || err); }
+    pos = i + rl;
+  }
+  st.mbuf = pos > 0 ? st.mbuf.subarray(pos) : st.mbuf;
+}
+
+function mqttPacketIn(st, type, flags, body) {
+  if (type === 1) {                                      // CONNECT → CONNACK
+    // body = [lenHi, lenLo, 'M','Q','T','T', level, flags, keepHi, keepLo, clientId…]
+    if (body.length < 10 || body[2] !== 0x4d || body[3] !== 0x51 || body[4] !== 0x54 || body[5] !== 0x54) { wsCleanup(st); return; }
+    wsSend(st, wsEncode(2, Buffer.from([0x20, 0x02, 0x00, 0x00])));  // WS frame carrying full MQTT CONNACK
+    return;
+  }
+  if (type === 8) {                                      // SUBSCRIBE → SUBACK
+    if (body.length < 5) return;
+    const pid = body.subarray(0, 2);
+    const grants = [pid[0], pid[1]];
+    let pos = 2;
+    while (pos + 2 <= body.length && st.subs.size < MAX_SUBS_PER_CONN) {
+      const tl = body.readUInt16BE(pos); pos += 2;
+      if (pos + tl > body.length) break;
+      const topic = body.subarray(pos, pos + tl).toString('utf8'); pos += tl;
+      const qos = pos < body.length ? body[pos] : 0; pos += 1;
+      let set = topicSubs.get(topic);
+      if (!set) { set = new Set(); topicSubs.set(topic, set); }
+      if (set.size >= MAX_SUBS_PER_TOPIC) { grants.push(0x80); continue; }  // refuse: topic full
+      set.add(st);
+      st.subs.add(topic);
+      if (PUB_TOPICS.has(topic)) st.roomId = PUB_TOPICS.get(topic).id;
+      grants.push(0x00);                                 // granted QoS 0
+    }
+    wsSend(st, wsEncode(2, mqttPacket(9, Buffer.from(grants))));
+    return;
+  }
+  if (type === 3) {                                      // PUBLISH → route to topic
+    if (body.length < 2) return;
+    const tl = body.readUInt16BE(0);
+    if (2 + tl > body.length) return;
+    const topic = body.subarray(2, 2 + tl).toString('utf8');
+    const payload = body.subarray(2 + tl);
+    const set = topicSubs.get(topic);
+    if (set && set.size) {
+      const frame = wsEncode(2, mqttPublishFrame(topic, payload.toString('utf8')));
+      for (const s of set) if (s !== st) wsSend(s, frame);   // no self-echo: the client skips its own src anyway
+    }
+    if (PUB_TOPICS.has(topic)) roomSniff(st, topic, payload.toString('utf8'));
+    return;
+  }
+  if (type === 12) { wsSend(st, wsEncode(2, Buffer.from([0xd0, 0x00]))); return; }  // PINGREQ → PINGRESP
+  if (type === 14) { wsCleanup(st); return; }                          // DISCONNECT
+  // everything else (ACKs etc.) — not needed for QoS 0, ignore
+}
+
+// ── room authority ──────────────────────────────────────────────────────────────
+function roomBroadcast(room, obj) {
+  const set = topicSubs.get(room.topic);
+  if (!set || !set.size) return;
+  const frame = wsEncode(2, mqttPublishFrame(room.topic, JSON.stringify(obj)));
+  for (const s of set) wsSend(s, frame);
+}
+
+function roomSniff(st, topic, payloadStr) {
+  const room = PUB_TOPICS.get(topic);
+  if (!room) return;
+  let m;
+  try { m = JSON.parse(payloadStr); } catch { return; }
+  if (m && m.t === 'hello' && m.id) {
+    const known = room.players.get(m.id);
+    if (!known) {
+      if (room.players.size >= PUB_ROOM_CAP) return;      // room full — relay only
+      room.players.set(m.id, { id: m.id, name: String(m.name || 'Bender').slice(0, 14),
+        avatar: typeof m.avatar === 'string' ? m.avatar : null, bot: false, team: null,
+        order: room.orderSeq++, lastSeen: Date.now() });
+      log(`[room] ${room.name}: +${String(m.name || m.id).slice(0, 14)} (${room.players.size} in room)`);
+    } else {
+      known.name = String(m.name || known.name).slice(0, 14);
+      if (typeof m.avatar === 'string' && m.avatar) known.avatar = m.avatar;
+      known.lastSeen = Date.now();
+    }
+    st.playerId = m.id;
+    st.roomId = room.id;
+    roomEmit(room);
+  } else if (m && m.t === 'leave' && m.id) {
+    if (room.players.delete(m.id)) {
+      log(`[room] ${room.name}: -${String(m.id).slice(0, 14)} (${room.players.size} in room)`);
+      roomEmit(room);
+    }
+  }
+}
+
+function roomEmit(room) {
+  // 1) humans: balanced teams by join order (A, B, A, B …)
+  const humans = [...room.players.values()].filter((p) => !p.bot).sort((a, b) => a.order - b.order);
+  humans.forEach((p, i) => { p.team = i % 2; });
+  // 2) drones: keep a lone bender company; removed as soon as rooms fill with humans
+  const bots = [...room.players.values()].filter((p) => p.bot);
+  if (humans.length >= 2 || humans.length === 0) {
+    for (const b of bots) room.players.delete(b.id);
+  } else {
+    const bot = bots[0];
+    if (!bot) {
+      const id = 'drone-' + room.id + '-' + (++room.botSeq);
+      room.players.set(id, { id, name: 'CITY DRONE ' + String(room.botSeq).padStart(2, '0'),
+        bot: true, team: 1 - humans[0].team, botElem: 'random', botDiff: 2, avatar: null,
+        order: room.orderSeq++, lastSeen: Date.now() });
+    } else {
+      bot.team = 1 - humans[0].team;
+    }
+  }
+  // 3) the "brain" = earliest human still present — it simulates drones and
+  //    drives rounds; migrates automatically when it leaves
+  const roster = [...room.players.values()].sort((a, b) => a.order - b.order)
+    .map((p) => ({ id: p.id, name: p.name, team: p.team, bot: !!p.bot,
+      botElem: p.botElem || 'random', botDiff: p.botDiff || 2, avatar: p.avatar || null }));
+  const hostId = humans.length ? humans[0].id : '';
+  const lobby = { hostId, players: roster, mode: Math.max(2, roster.length), bo: PUB_BO,
+    fillBots: false, code: room.id, public: true };
+  roomBroadcast(room, { t: 'lobby', lobby });
+  roomBroadcast(room, { t: 'start', roster, mode: lobby.mode, bo: PUB_BO, hostId });
+}
+
+function roomPrune() {
+  const cutoff = Date.now() - 45000;
+  for (const room of rooms.values()) {
+    let changed = false;
+    for (const [id, p] of room.players) {
+      if (!p.bot && p.lastSeen < cutoff) { room.players.delete(id); changed = true; }
+    }
+    if (changed) roomEmit(room);
+  }
+}
+
+function wsUpgrade(req, socket) {
+  const pathname = (() => { try { return new URL(req.url, 'http://x').pathname; } catch { return '/'; } })();
+  const key = req.headers['sec-websocket-key'];
+  if (pathname !== '/mqtt' || !key || String(req.headers.upgrade || '').toLowerCase() !== 'websocket') {
+    socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+  const accept = crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+  socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
+  socket.setNoDelay(true);
+  const st = { socket, buf: Buffer.alloc(0), mbuf: null, frags: null, fragsOpcode: null,
+    subs: new Set(), playerId: null, roomId: null, closed: false };
+  wsConns.add(st);
+  socket.on('data', (chunk) => { try { wsHandleData(st, chunk); } catch (err) { logErr('[ws] frame error:', (err && err.stack) || err); wsCleanup(st); } });
+  socket.on('close', () => wsCleanup(st));
+  socket.on('error', (err) => { logErr('[ws] socket error:', (err && err.message) || err); wsCleanup(st); });
+}
+
+function wsCleanup(st) {
+  if (st.closed) return;
+  st.closed = true;
+  try { st.socket.destroy(); } catch { /* already gone */ }
+  for (const t of st.subs) {
+    const set = topicSubs.get(t);
+    if (set) { set.delete(st); if (!set.size) topicSubs.delete(t); }
+  }
+  st.subs.clear();
+  if (st.roomId && st.playerId) {
+    const room = rooms.get(st.roomId);
+    if (room && room.players.delete(st.playerId)) {
+      log(`[room] ${room.name}: -${String(st.playerId).slice(0, 14)} left (socket closed, ${room.players.size} in room)`);
+      roomEmit(room);
+    }
+  }
+  wsConns.delete(st);
+}
+
 // ─── server ────────────────────────────────────────────────────────────────────
 const server = createServer((req, res) => {
   route(req, res).catch((err) => {
@@ -445,6 +748,8 @@ server.on('error', (err) => {
   logErr(`[server] cannot listen on ${HOST}:${PORT} — ${(err && err.message) || err}`);
   process.exit(1);
 });
+server.on('upgrade', wsUpgrade);                      // public-server MQTT broker
+setInterval(roomPrune, 10000).unref();                // drop silent public players
 
 function lanAddresses() {
   const out = [`http://localhost:${PORT}`];
@@ -463,6 +768,7 @@ server.listen(PORT, HOST, () => {
   log(`   map status   : ${bases[0]}/api/map/status`);
   log(`   cache file   : ${MAP_PATH}`);
   log(`   upstream     : ${MAP_URL}`);
+  log(`   public servers: ${bases[0]}/api/servers  (${PUB_ROOM_COUNT} cloud city rooms, cap ${PUB_ROOM_CAP})`);
   log(`   integrity    : ${VERIFY ? 'sha256 ' + MAP_SHA256.slice(0, 12) + '…' : 'skipped'}`);
   if (!CLIENT_HTML) logErr('   ⚠ no game client HTML found — drop index.html next to server.mjs or set CLIENT_HTML');
   log('─────────────────────────────────────────────────────────────');
@@ -476,6 +782,8 @@ function shutdownNow(sig) {
   log(`${sig} — closing server, aborting any map download…`);
   shutdown.controller.abort(new Error('shutdown'));
   if (retryTimer) clearTimeout(retryTimer);
+  for (const st of wsConns) { try { st.socket.destroy(); } catch { /* already gone */ } }
+  server.closeAllConnections?.();                      // drop idle keep-alive sockets (incl. upstream pool)
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();
 }

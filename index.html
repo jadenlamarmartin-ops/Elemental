@@ -439,6 +439,17 @@ body.touch .hud-abilities { display: none !important; }
    query, so this documents intent; the geometry guard above is the real fix.) */
 .creator-open .landscape-notification_container,
 #avaturn [class*="landscape-notification"] { display: none !important; }
+
+/* ---- public server browser ---- */
+.ps-list { max-height: 44vh; overflow-y: auto; border: 1px solid #2a3140; border-radius: 10px; margin: 0.6rem 0; }
+.ps-row { display: flex; justify-content: space-between; align-items: center; gap: 0.7rem; padding: 0.55rem 0.7rem; border-bottom: 1px solid rgba(42,49,64,0.6); font-size: 0.85rem; }
+.ps-row:last-child { border-bottom: none; }
+.ps-row .ps-name { font-weight: 700; }
+.ps-row .ps-meta { color: #8fa0b5; font-size: 0.75rem; }
+.ps-row .ps-count { color: #ffb300; font-size: 0.78rem; white-space: nowrap; }
+.ps-row.full { opacity: 0.45; }
+.ps-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+.ps-actions .mbtn { flex: 1 1 auto; }
 </style>
 </head>
 <body>
@@ -469,12 +480,13 @@ body.touch .hud-abilities { display: none !important; }
       <div class="menu-buttons">
         <button id="btn-training" class="mbtn primary">TRAINING</button>
         <button id="btn-multi" class="mbtn primary">MULTIPLAYER</button>
+        <button id="btn-public" class="mbtn primary">JOIN PUBLIC SERVER</button>
         <button id="btn-chars" class="mbtn primary">MY CHARACTERS (0/5)</button>
         <button id="btn-howto" class="mbtn">HOW TO PLAY</button>
         <button id="btn-settings" class="mbtn">SETTINGS</button>
       </div>
       <div class="menu-char-chip" id="menu-char-chip">CHARACTER: <b>default bender</b></div>
-      <div class="menu-foot">v3.2 — seven kinesis · Avaturn characters in multiplayer · death animations · ability preview &amp; voice · element bubbles on E · cloud city map</div>
+      <div class="menu-foot">v3.2 — seven kinesis · Avaturn characters in multiplayer · death animations · ability preview &amp; voice · element bubbles on E · cloud city map · public servers</div>
     </div>
   </div>
 
@@ -556,6 +568,22 @@ body.touch .hud-abilities { display: none !important; }
       </div>
       <div id="mp-status" class="status-line"></div>
       <button id="btn-mp-back" class="mbtn back">← BACK</button>
+    </div>
+  </div>
+
+  <!-- PUBLIC SERVERS (cloud-hosted city brawls) -->
+  <div id="ps" class="screen hidden">
+    <div class="panel">
+      <div class="panel-title">PUBLIC SERVERS</div>
+      <div class="form-row"><label>Your name</label><input id="ps-name" maxlength="14" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" placeholder="BENDER NAME"></div>
+      <div class="ps-actions">
+        <button id="btn-ps-random" class="mbtn primary">JOIN RANDOM SERVER</button>
+        <button id="btn-ps-browse" class="mbtn primary">CHOOSE SERVER</button>
+      </div>
+      <div id="ps-list" class="ps-list hidden"></div>
+      <div id="ps-status" class="status-line"></div>
+      <button id="btn-ps-back" class="mbtn back">&#8592; BACK</button>
+      <div class="hint-line">Cloud-hosted brawls on the Modern City map — the Node.js server owns the room, so everyone joins the same world. No codes, no host player.</div>
     </div>
   </div>
 
@@ -1715,11 +1743,12 @@ class OnlineSession extends BaseSession {
     this.bi = brokerIdx;
     this.baseTopic = 'elem-v1/';
     this.topic = null;
+    this.customUrl = null;   // direct broker override — public servers use THIS game server
   }
   async connect(topic) {
     this.topic = this.baseTopic + topic;
     if (!this.client) {
-      this.client = new MQTTClient(this.brokers[this.bi]);
+      this.client = new MQTTClient(this.customUrl || this.brokers[this.bi]);
       this.client.onMessage = (tp, pl) => {
         if (tp !== this.topic) return;
         try { const m = JSON.parse(pl); if (m.src !== this.id) this.onMsg && this.onMsg(m); } catch (e) {}
@@ -2153,6 +2182,29 @@ const Net = {
     const all = [0, 1, 2];
     const pref = code && /^[0-2]/.test(code) ? +code[0] : null;
     return pref === null ? all : [pref, ...all.filter((x) => x !== pref)];
+  },
+  // ── PUBLIC SERVERS: join a cloud-hosted room on THIS game server ──
+  // The Node.js process owns the room (roster, teams, drones, match brain) —
+  // nobody creates it and no code is shared: you join a server that is already
+  // live on the Modern City map. Transport = the game's own MQTT relay aimed at
+  // server.mjs's built-in broker instead of the public brokers.
+  async publicJoin(cfg, onEvent, roomId) {
+    this.handlers = { onEvent, cfg };
+    this.room = roomId; this.role = 'guest';
+    const sess = new OnlineSession(0);
+    sess.customUrl = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/mqtt';
+    this._attach(sess, 'public');
+    onEvent({ type: 'net-status', online: false, label: 'connecting to server ' + roomId + '…' });
+    try { await sess.connect('r/' + roomId); }
+    catch (e) {
+      onEvent({ type: 'net-status', online: false, label: 'could not reach the server — try again' });
+      return { code: roomId, online: false, session: sess };
+    }
+    const c = cfg || {};
+    sess.send({ t: 'hello', id: sess.id, name: c.name, mode: c.mode, team: c.team, bo: c.bo, role: 'guest', avatar: this.avatarUrl || null, av: this.avatarBytes ? 1 : 0 });
+    this._startHelloLoop();    // keep announcing; the server syncs lobby + start back
+    onEvent({ type: 'net-status', online: true, label: 'server ' + roomId + ' — syncing world state…' });
+    return { code: roomId, online: true, session: sess };
   },
   _roomWith(cfg, onEvent, code, role) {
     // combined transport: same-browser tabs work instantly, online relay joins in
@@ -2623,6 +2675,8 @@ function makeSky(scene) {
 // ---------------- arena ----------------
 function buildArena(scene, quality) {
   const world = { obstacles: [], braziers: [], arenaR: CFG.ARENA_R, wallR: 26.0, disposables: [] };
+  const grp = new THREE.Group();                        // everything the colosseum owns —
+  scene.add(grp);                                       // hidden wholesale in public city matches
 
   // ----- materials -----
   const sandC = makeSandTexture();
@@ -2645,29 +2699,29 @@ function buildArena(scene, quality) {
   const floor = new THREE.Mesh(new THREE.CircleGeometry(world.wallR - 0.4, 64), matSand);
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
-  scene.add(floor);
+  grp.add(floor);
   // worn circle marking
   const ring = new THREE.Mesh(new THREE.RingGeometry(7.6, 7.85, 64), new THREE.MeshBasicMaterial({ color: 0x6e5636, transparent: true, opacity: 0.32 }));
   ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02;
-  scene.add(ring);
+  grp.add(ring);
   const ring2 = new THREE.Mesh(new THREE.RingGeometry(3.4, 3.55, 48), ring.material);
   ring2.rotation.x = -Math.PI / 2; ring2.position.y = 0.02;
-  scene.add(ring2);
+  grp.add(ring2);
 
   // outer ground
   const outer = new THREE.Mesh(new THREE.RingGeometry(world.wallR - 0.4, 220, 64), new THREE.MeshStandardMaterial({ color: 0x9c8a68, roughness: 1 }));
   outer.rotation.x = -Math.PI / 2; outer.position.y = -0.05;
-  scene.add(outer);
+  grp.add(outer);
 
   // ----- arena wall ring with arch niches -----
   const wall = new THREE.Mesh(new THREE.CylinderGeometry(world.wallR, world.wallR, 2.9, 64, 1, true), matStone);
   wall.position.y = 1.45;
   wall.receiveShadow = true;
-  scene.add(wall);
+  grp.add(wall);
   const wallCap = new THREE.Mesh(new THREE.TorusGeometry(world.wallR, 0.28, 10, 64), matStoneDark);
   wallCap.rotation.x = Math.PI / 2; wallCap.position.y = 2.95;
-  scene.add(wallCap);
-  const wallCap2 = wallCap.clone(); wallCap2.position.y = 0.12; scene.add(wallCap2);
+  grp.add(wallCap);
+  const wallCap2 = wallCap.clone(); wallCap2.position.y = 0.12; grp.add(wallCap2);
 
   // 16 arch recesses (dark arch decals on the wall) + pillars
   const NB = 16;
@@ -2701,14 +2755,14 @@ function buildArena(scene, quality) {
     pillar.position.set(px, 1.8, pz);
     pillar.lookAt(0, 1.8, 0);
     pillar.castShadow = true;
-    scene.add(pillar);
+    grp.add(pillar);
     // arch recess decal on wall (faces arena center)
     const decal = new THREE.Mesh(decalGeo, archDecalMat);
     const wr = world.wallR - 0.12;
     decal.position.set(Math.cos(a) * wr, 1.5, Math.sin(a) * wr);
     decal.scale.set(1, 0.78, 1);
     decal.rotation.y = -a - Math.PI / 2;
-    scene.add(decal);
+    grp.add(decal);
   }
 
   // ----- seating bowl (lathe steps) -----
@@ -2722,16 +2776,16 @@ function buildArena(scene, quality) {
   const bowl = new THREE.Mesh(new THREE.LatheGeometry(pts, 72), matSeat);
   bowl.material.side = THREE.DoubleSide;
   bowl.receiveShadow = true;
-  scene.add(bowl);
+  grp.add(bowl);
 
   // ----- outer facade -----
   const facade = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.3, r + 0.3, 14, 72, 1, true), matStone);
   facade.position.y = 6.5;
-  scene.add(facade);
+  grp.add(facade);
   const cornice = new THREE.Mesh(new THREE.TorusGeometry(r + 0.3, 0.5, 10, 72), matStoneDark);
   cornice.rotation.x = Math.PI / 2; cornice.position.y = 13.6;
-  scene.add(cornice);
-  const cornice2 = cornice.clone(); cornice2.position.y = 6.4; scene.add(cornice2);
+  grp.add(cornice);
+  const cornice2 = cornice.clone(); cornice2.position.y = 6.4; grp.add(cornice2);
   // facade arch rows (dark insets)
   const farchGeo = new THREE.CylinderGeometry(1.9, 1.9, 0.7, 20, 1, true, -Math.PI / 2, Math.PI);
   for (let row = 0; row < 2; row++) {
@@ -2740,7 +2794,7 @@ function buildArena(scene, quality) {
       const niche = new THREE.Mesh(farchGeo, new THREE.MeshBasicMaterial({ color: row ? 0x191410 : 0x1a1510, side: THREE.DoubleSide }));
       niche.position.set(Math.cos(a) * (r - 0.05), 4.2 + row * 4.6, Math.sin(a) * (r - 0.05));
       niche.rotation.y = -a + Math.PI / 2;
-      scene.add(niche);
+      grp.add(niche);
     }
   }
 
@@ -2766,7 +2820,7 @@ function buildArena(scene, quality) {
     const b = new THREE.Mesh(geo, m);
     b.position.set(Math.cos(a) * (r - 1.1), 11.2, Math.sin(a) * (r - 1.1));
     b.rotation.y = -a + Math.PI / 2;
-    scene.add(b);
+    grp.add(b);
     world.banners.push(m);
   }
 
@@ -2781,10 +2835,10 @@ function buildArena(scene, quality) {
     post.position.set(x, 0.95, z); post.castShadow = true;
     const bowl = new THREE.Mesh(bowlGeo, metal);
     bowl.position.set(x, 2.05, z); bowl.castShadow = true;
-    scene.add(post, bowl);
+    grp.add(post, bowl);
     const light = new THREE.PointLight(0xff7a2a, 14, 16, 2);
     light.position.set(x, 2.6, z);
-    scene.add(light);
+    grp.add(light);
     world.braziers.push({ x, z, y: 2.35, light, seed: rand(10) });
     world.obstacles.push({ x, z, r: 0.55 });
   }
@@ -2797,6 +2851,7 @@ function buildArena(scene, quality) {
   world.sandCanvas = sandC;
   world.sandRepeat = 7;
   world.floorR = world.wallR - 0.4;
+  world.grp = grp;
   return world;
 }
 
@@ -7462,7 +7517,7 @@ function loadCityMapFrom(uri, onProgress) {
   }), CITY_MAP_LOAD_TIMEOUT_MS);
 }
 
-async function loadCityMap(onProgress) {
+async function loadCityMap(onProgress, fitRadius) {
   const sources = [
     [CITY_MAP_SERVER_URI, 'the game server'],
     [CITY_MAP_CLOUD_URI, 'the GitHub release'],
@@ -7490,7 +7545,7 @@ async function loadCityMap(onProgress) {
     const box = new THREE.Box3().setFromObject(map);
     const size = box.getSize(new THREE.Vector3());
     const span = Math.max(size.x, size.z) || 1;
-    const radius = (G.world && G.world.wallR ? G.world.wallR - 1.5 : 28);
+    const radius = fitRadius || (G.world && G.world.wallR ? G.world.wallR - 1.5 : 28);
     const s = Math.min(1, (radius * 2) / span);        // only shrink — never blow the city up
     const center = box.getCenter(new THREE.Vector3());
     map.scale.setScalar(s);
@@ -7504,6 +7559,45 @@ async function loadCityMap(onProgress) {
     console.warn('[city-map] could not place the map:', (e && e.message) || e);
     return null;
   }
+}
+
+// ── PUBLIC SERVER ARENA: the colosseum gives way to the Modern City ──
+// Training and private multiplayer keep the arena; a public server swaps it for
+// the cloud-hosted city block (server.mjs streams the map from GitHub).
+function applyCityArena(radius) {
+  const W = G.world;
+  if (!W) return;
+  if (!W._arenaSaved) W._arenaSaved = { wallR: W.wallR, obstacles: W.obstacles, braziers: W.braziers, floorR: W.floorR };
+  W.wallR = radius;                       // movement / projectile bounds = city edge
+  W.obstacles = [];                       // no invisible colosseum colliders in the city
+  W.braziers = [];
+  if (W.grp) W.grp.visible = false;      // hide the colosseum visuals
+  G.cityMapLive = true;
+}
+function restoreArena() {
+  const W = G.world;
+  if (!W || !G.cityMapLive) return;
+  if (W._arenaSaved) Object.assign(W, W._arenaSaved);
+  if (W.grp) W.grp.visible = true;
+  G.cityMapLive = false;
+  if (G.cityMap) {
+    G.scene.remove(G.cityMap);
+    G.cityMap.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) { const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) m.dispose(); }
+    });
+    G.cityMap = null;
+  }
+}
+async function loadCityMapForPublic() {
+  if (G.cityMap && G.cityMapLive) return true;
+  UI.showScreen('loading');
+  UI.setLoading(0.03, 'Streaming the Modern City from the cloud…');
+  const map = await loadCityMap((p, note) =>
+    UI.setLoading(0.03 + Math.min(0.92, p) * 0.9, note || (p < 1 ? 'Streaming the city — ' + Math.round(p * 100) + '%' : 'Raising the skyline…')), 62);
+  if (!map) UI.toast('City map unavailable — fighting in the colosseum instead', 3600);
+  UI.hideScreens();
+  return !!map;
 }
 
 async function loadCharacter(onProgress) {
@@ -11710,7 +11804,7 @@ const AB_ICONS = {
     '<circle cx="12" cy="7" r="1.1" fill="currentColor" stroke="none"/><circle cx="8.2" cy="9.4" r="0.9" fill="currentColor" stroke="none"/><circle cx="15.8" cy="9.4" r="0.9" fill="currentColor" stroke="none"/><circle cx="12" cy="4.4" r="0.8" fill="currentColor" stroke="none"/><path d="M12 21V10.5M12 14l-3.4-2.6M12 12l3.4-2.6M12 16.5l-2.6-2"/>'),
 };
 const UI = {
-  screens: ['loading', 'menu', 'mp', 'lobby', 'elem', 'pause', 'howto', 'settings', 'end', 'avaturn', 'charmgr', 'charname'],
+  screens: ['loading', 'menu', 'mp', 'ps', 'lobby', 'elem', 'pause', 'howto', 'settings', 'end', 'avaturn', 'charmgr', 'charname'],
   bannerQueue: [],
   bannerT: 0,
 
@@ -12690,6 +12784,10 @@ const UI = {
     const S = G.settings;
     $('btn-training').onclick = () => { SFX.init(); SFX.uiClick(); Game.startTrainingFlow(); };
     $('btn-multi').onclick = () => { SFX.init(); SFX.uiClick(); this.showScreen('mp'); };
+    $('btn-public').onclick = () => { SFX.init(); SFX.uiClick(); this.showScreen('ps'); try { $('ps-name').value = localStorage.getItem('elemental.psname') || $('mp-name').value || $('ps-name').value; } catch (e) {} };
+    $('btn-ps-back').onclick = () => { SFX.uiClick(); Game.leaveNet(); this.showScreen('menu'); };
+    $('btn-ps-random').onclick = () => { SFX.uiClick(); Game.publicJoinRandom(); };
+    $('btn-ps-browse').onclick = () => { SFX.uiClick(); Game.publicBrowse(); };
     $('btn-chars').onclick = () => { SFX.uiClick(); this.openCharMgr(); };
     $('btn-howto').onclick = () => { SFX.uiClick(); this.showScreen('howto'); };
     $('btn-howto-close').onclick = () => { SFX.uiClick(); this.showScreen('menu'); };
@@ -12877,12 +12975,6 @@ const Game = {
     UI.setLoading(0.12, 'Raising the colosseum…');
     await frame();
     G.scene = buildScene(canvas);
-    // CLOUD MAP — server.mjs fetched Modern.City.Map.gltf from GitHub at boot and
-    // streams it here, so every multiplayer player automatically loads the same city.
-    UI.setLoading(0.14, 'Streaming the Modern City from the cloud…');
-    await frame();
-    G.cityMap = await loadCityMap((p, note) =>
-      UI.setLoading(0.14 + p * 0.15, note || (p < 1 ? 'Streaming the city — ' + Math.round(p * 100) + '%' : 'Raising the skyline…')));
     UI.setLoading(0.3, 'Summoning the bender…');
     await frame();
     G.charGLTF = await loadCharacter((p) => UI.setLoading(0.3 + p * 0.42, 'Binding the motions…'));
@@ -13477,9 +13569,14 @@ const Game = {
     if (this.pendingMode === 'training') { this.setupTraining(); return; }
     if (this.pendingMode === 'match') { this.enterMatchFromLobby(); return; }
   },
-  enterMatchFromLobby() {
+  async enterMatchFromLobby() {
     const L = this.lobby;
     if (!L) return;
+    // PUBLIC SERVER: swap the colosseum for the Modern City map before spawning
+    if (Net.mode === 'public') {
+      const cityOk = await loadCityMapForPublic();
+      if (cityOk) applyCityArena(62); else restoreArena();
+    } else if (G.cityMapLive) restoreArena();
     if (L.solo) {
       // the element screen is shown AFTER startSoloBot built the roster — rebuild
       // it from the LIVE per-AI rows (count + element + level) at confirm time
@@ -13740,8 +13837,77 @@ const Game = {
     }
   },
   leaveMatch() {
+    restoreArena();
     if (Net.session && Net.room) Net.disconnect();
     this.toMenu();
+  },
+  // ── PUBLIC SERVERS UI ──
+  setPsStatus(t) { const el = $('ps-status'); if (el) el.textContent = t || ''; },
+  async publicFetchServers() {
+    const r = await fetch('/api/servers', { cache: 'no-store' });
+    return (await r.json()).servers || [];
+  },
+  renderPsList(list, rooms) {
+    const keep = list.scrollTop;
+    list.innerHTML = rooms.length ? rooms.map((s) => (
+      '<div class="ps-row ' + (s.full ? 'full' : '') + '">' +
+        '<div><div class="ps-name">' + s.name + '</div><div class="ps-meta">' + s.map + ' · cloud-hosted</div></div>' +
+        '<div style="text-align:right"><div class="ps-count">' + s.players + '/' + s.cap + ' benders</div>' +
+        (s.full ? '<div class="ps-meta">FULL</div>' : '<button class="mbtn tiny" data-psjoin="' + s.id + '">JOIN</button>') +
+      '</div></div>'
+    )).join('') : '<div class="ps-row"><span class="ps-meta">no servers yet</span></div>';
+    list.scrollTop = keep;
+  },
+  async publicBrowse() {
+    const list = $('ps-list');
+    if (!list) return;
+    list.classList.remove('hidden');
+    list.innerHTML = '<div class="ps-row"><span class="ps-meta">loading servers…</span></div>';
+    try {
+      const rooms = await this.publicFetchServers();
+      this._psRooms = rooms;
+      this.renderPsList(list, rooms);
+      if (list.onclick === null) {
+        list.onclick = (ev) => {
+          const b = ev.target.closest('[data-psjoin]');
+          if (!b) return;
+          const room = (this._psRooms || []).find((s) => s.id === b.dataset.psjoin);
+          if (room && !room.full) this.netPublicJoin(room);
+        };
+      }
+      if (!this._psBrowseIv) {
+        this._psBrowseIv = setInterval(() => {
+          if (!$('ps') || $('ps').classList.contains('hidden')) { clearInterval(this._psBrowseIv); this._psBrowseIv = null; return; }
+          this.publicFetchServers().then((rooms) => { this._psRooms = rooms; this.renderPsList(list, rooms); }).catch(() => {});
+        }, 3000);
+      }
+    } catch (e) {
+      list.innerHTML = '<div class="ps-row"><span class="ps-meta">server list unreachable — is server.mjs running?</span></div>';
+    }
+  },
+  async publicJoinRandom() {
+    this.setPsStatus('Finding a server…');
+    try {
+      const rooms = (await this.publicFetchServers()).filter((s) => !s.full);
+      if (!rooms.length) { this.setPsStatus('All servers are full — try again shortly'); return; }
+      const room = rooms[(Math.random() * rooms.length) | 0];
+      this.netPublicJoin(room);
+    } catch (e) {
+      this.setPsStatus('Cannot reach the server list — is server.mjs running?');
+    }
+  },
+  async netPublicJoin(room) {
+    if (!room || !room.id) return;
+    const name = ($('ps-name').value.trim() || (this.mpCfg && this.mpCfg.name) || 'Bender').slice(0, 14);
+    try { localStorage.setItem('elemental.psname', name); } catch (e) {}
+    this.mpCfg = this.mpCfg || { mode: 2, team: 'auto', fillBots: true, bo: 3, name: '' };
+    this.mpCfg.name = name;
+    this.lobby = null; this.isMatchHost = false;
+    this.setPsStatus('Joining ' + room.name + '…');
+    await Net.publicJoin({ ...this.mpCfg, mode: 2, bo: 7, fillBots: false, public: true }, (ev) => {
+      if (ev.type === 'net-status') this.setPsStatus(ev.label || '');
+      this.onNetEvent(ev);
+    }, room.id);
   },
   leaveNet() {
     if (Net.session) Net.disconnect();
@@ -15352,9 +15518,14 @@ const Game = {
           if (M.roundTimer <= 0) {
             const need = Math.ceil(M.bo / 2);
             if (M.wins[0] >= need || M.wins[1] >= need) {
-              const winner = M.wins[0] >= need ? 0 : 1;
-              Net.sendRound({ state: 'mend', winner, wins: M.wins, bo: M.bo });
-              this.onRoundMsg({ state: 'mend', winner, wins: M.wins, bo: M.bo });
+              // PUBLIC SERVERS never "end the match" — the score resets and the
+              // brawl loops: players join and leave freely, the room stays live.
+              if (Net.mode === 'public') { M.wins = [0, 0]; this.nextRound(); }
+              else {
+                const winner = M.wins[0] >= need ? 0 : 1;
+                Net.sendRound({ state: 'mend', winner, wins: M.wins, bo: M.bo });
+                this.onRoundMsg({ state: 'mend', winner, wins: M.wins, bo: M.bo });
+              }
             } else this.nextRound();
           }
         } else if (M.state === 'fight') {
