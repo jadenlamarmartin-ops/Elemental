@@ -29,7 +29,7 @@
 //  Configure (optional environment variables):
 //      PORT=3000  HOST=0.0.0.0
 //      MAP_URL=https://github.com/jadenlamarmartin-ops/Elemental/releases/download/Map/Modern.City.Map.gltf
-//      MAP_SHA256=06482388e23035c95d4d51251066023140b405eaf07f9789c665fe45c4c432eb
+//      MAP_SHA256=aea4253805ef759c8891a99149fa670a5826accac62961d9cfa0d4a31adf5035
 //                 (digest of the release asset; set to "skip" to disable the check)
 //      CLIENT_HTML=./index.html     (the game file to serve at /)
 //      CACHE_DIR=./cache
