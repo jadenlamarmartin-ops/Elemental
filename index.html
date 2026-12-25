@@ -165,7 +165,7 @@ body { font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; color: #e8e
 @media (max-width: 560px) { .elem-grid { grid-template-columns: repeat(2, 1fr); } }
 
 /* ---------- HUD ---------- */
-#hud { position: absolute; inset: 0; pointer-events: none; z-index: 15; }
+#hud { position: absolute; inset: 0; pointer-events: none; z-index: 19; }
 .hud-topleft { position: absolute; top: max(12px, env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left)); width: min(340px, 44vw); }
 .hud-name { font-weight: 800; letter-spacing: 0.12em; font-size: 0.95rem; text-shadow: 0 1px 6px #000; margin-bottom: 0.3rem; }
 .bar { position: relative; height: 17px; border-radius: 9px; background: rgba(8,10,14,0.72); overflow: hidden; margin-bottom: 6px; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.12), 0 2px 10px rgba(0,0,0,0.4); }
@@ -183,7 +183,7 @@ body { font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; color: #e8e
 .pA .pip.win { background: #ff5340; border-color: #ff5340; box-shadow: 0 0 10px #ff5340; }
 .pB .pip.win { background: #4d8dff; border-color: #4d8dff; box-shadow: 0 0 10px #4d8dff; }
 
-.hud-net { position: absolute; top: max(12px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right)); font-size: 0.7rem; color: #7f8ea1; letter-spacing: 0.1em; text-shadow: 0 1px 4px #000; text-align: right; }
+.hud-net { position: absolute; top: max(64px, calc(env(safe-area-inset-top) + 62px)); right: max(14px, env(safe-area-inset-right)); font-size: 0.7rem; color: #7f8ea1; letter-spacing: 0.1em; text-shadow: 0 1px 4px #000; text-align: right; }
 
 .hud-abilities { position: absolute; bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; gap: 10px; pointer-events: auto; }
 .ab { position: relative; width: 64px; height: 64px; border-radius: 14px; border: 1px solid #3d4557; background: rgba(12,15,21,0.78); cursor: pointer; color: #ffd9c0; overflow: hidden; }
@@ -286,7 +286,7 @@ table.keys td:first-child { font-weight: 800; color: #ffd9c0; white-space: nowra
   0%, 100% { box-shadow: 0 0 0 3px rgba(255,179,0,0.30), 0 0 14px 4px rgba(255,120,40,0.45); }
   50%      { box-shadow: 0 0 0 4px rgba(255,179,0,0.50), 0 0 22px 8px rgba(255,120,40,0.70); }
 }
-#tb-pause { position: absolute; top: max(60px, calc(env(safe-area-inset-top) + 56px)); right: max(14px, env(safe-area-inset-right)); width: 44px; height: 44px; font-size: 0.9rem; pointer-events: auto; }
+#tb-pause { position: absolute; top: max(12px, calc(env(safe-area-inset-top) + 10px)); right: max(14px, env(safe-area-inset-right)); width: 44px; height: 44px; font-size: 0.9rem; pointer-events: auto; }
 @media (max-width: 760px) {
   .hud-topleft { width: 46vw; }
   .hint-training { white-space: normal; text-align: center; width: 90vw; }
@@ -323,8 +323,10 @@ body.touch .hud-abilities { display: none !important; }
   .howto-cols { grid-template-columns: repeat(3, 1fr); gap: 1rem; }
   .roster .team-col { min-height: 90px; }
 }
-@media (orientation: landscape) and (max-height: 430px) {
-  /* ---------- CHAT ---------- */
+/* ---------- CHAT ----------
+   These rules used to be trapped INSIDE the short-landscape media query below,
+   which is why the chat bar had no styles (and looked dead) everywhere except
+   tiny landscape phones. They are global now. */
 #chatbar { position: absolute; left: max(14px, env(safe-area-inset-left)); bottom: max(16px, env(safe-area-inset-bottom)); width: min(340px, 46vw); pointer-events: none; z-index: 16; }
 #chat-log { display: flex; flex-direction: column; gap: 3px; margin-bottom: 6px; max-height: 40vh; overflow: hidden; }
 .chat-line { background: rgba(8,10,14,0.62); border-left: 3px solid #2f7dff; border-radius: 4px; padding: 3px 8px; font-size: 0.72rem; letter-spacing: 0.02em; color: #dfe7f2; text-shadow: 0 1px 4px #000; opacity: 1; transition: opacity 0.8s ease; pointer-events: none; overflow-wrap: break-word; }
@@ -332,12 +334,19 @@ body.touch .hud-abilities { display: none !important; }
 .chat-line b { color: #ffd9c0; font-weight: 800; margin-right: 4px; }
 .chat-line.old { opacity: 0; }
 #chat-input-row { display: flex; gap: 6px; pointer-events: auto; }
-#chat-input { flex: 1; min-width: 0; background: rgba(8,10,14,0.78); border: 1px solid #2a3040; border-radius: 8px; color: #e8e4da; font: inherit; font-size: 0.78rem; padding: 6px 10px; outline: none; display: none; }
+#chat-input { flex: 1; min-width: 0; background: rgba(8,10,14,0.78); border: 1px solid #2a3040; border-radius: 8px; color: #e8e4da; font: inherit; font-size: 0.78rem; padding: 6px 10px; outline: none; display: none; user-select: text; -webkit-user-select: text; }
 #chat-input.on { display: block; }
 #chat-input:focus { border-color: #ffb300; }
 #btn-chat { background: rgba(8,10,14,0.62); border: 1px solid #2a3040; border-radius: 8px; color: #9fb0c3; font: inherit; font-size: 0.66rem; font-weight: 800; letter-spacing: 0.14em; padding: 6px 12px; cursor: pointer; pointer-events: auto; }
 #btn-chat:hover { color: #ffd9c0; border-color: #ffb300; }
+/* MOBILE — the CHAT button sits UNDER the stat bars; the input opens right
+   there too, above the keyboard, so typing always works */
+body.touch #chatbar { display: flex; flex-direction: column; top: calc(max(12px, env(safe-area-inset-top)) + 106px); bottom: auto; width: min(300px, 62vw); }
+body.touch #chat-input-row { order: -1; }
+body.touch #chat-log { max-height: 30vh; }
+body.touch #chat-input { font-size: 16px; }   /* ≥16px keeps iOS from zooming the page on focus */
 
+@media (orientation: landscape) and (max-height: 430px) {
 /* compact combat HUD so the view stays open in landscape */
   .hud-topleft { width: 30vw; }
   .bar { height: 13px; margin-bottom: 4px; }
@@ -350,7 +359,7 @@ body.touch .hud-abilities { display: none !important; }
   .tbtns-abilities { gap: 7px; }
   #joy-base { width: 100px; height: 100px; }
   #joy-knob { width: 46px; height: 46px; }
-  #tb-pause { width: 38px; height: 38px; top: max(48px, calc(env(safe-area-inset-top) + 44px)); }
+  #tb-pause { width: 38px; height: 38px; top: max(10px, calc(env(safe-area-inset-top) + 8px)); }
   .hint-training { bottom: max(64px, calc(env(safe-area-inset-bottom) + 60px)); font-size: 0.65rem; }
   #toast { bottom: 26vh; font-size: 0.75rem; padding: 0.5rem 1rem; }
 }
@@ -719,7 +728,7 @@ body.touch .hud-abilities { display: none !important; }
       <div id="chat-log"></div>
       <div id="chat-input-row">
         <button id="btn-chat" class="hidden">CHAT</button>
-        <input id="chat-input" type="text" maxlength="120" autocomplete="off" placeholder="Say something…">
+        <input id="chat-input" type="text" maxlength="120" autocomplete="off" enterkeyhint="send" placeholder="Say something…">
       </div>
     </div>
   </div>
@@ -1269,6 +1278,7 @@ const CFG = {
   // into a fan of bigger spikes — a caught bender is frozen 3 s inside them.
   STRAIL_COST: 50, STRAIL_DMG: 50, STRAIL_CD: 7, STRAIL_SPEED: 20, STRAIL_RANGE: 14,
   STRAIL_TRIGGER: 1.05, STRAIL_FREEZE: 3, STRAIL_COL: 1,
+  STRAIL_PATCH_GAP: 0.55, STRAIL_PATCH_TTL: 5, STRAIL_PATCH_R: 0.85,   // the trail it LEAVES: glaze patches that freeze (never damage) whoever steps on them
   // Q — FROST PROJECTILE: a small ice shard, NO cooldown — chi (10) is the
   // limit. Collision 1. Whatever it touches it ENCASES: a body part caught in
   // a frost cluster, a patch of road glazed over, a solid earth/plant ability
@@ -2562,6 +2572,7 @@ const Net = {
       case 'st': { const h = gh().onState; h && h(m); break; }
       case 'ab': { const h = gh().onAbility; h && h(m); break; }
       case 'hit': { const h = gh().onHit; h && h(m); break; }
+      case 'frz': { const h = gh().onFreeze; h && h(m); break; }   // freeze only, no damage (ice trail glaze)
       case 'pe': { const h = gh().onElem; h && h(m); break; }   // peer element announcement
       case 'chat': { const h = gh().onChat; h && h(m); break; }   // peer chat message
       case 'round': { const h = gh().onRound; h && h(m); break; }
@@ -2640,6 +2651,7 @@ const Net = {
   // fighter rendered (and shielded) as FIRE no matter what they picked.
   sendElem(elem) { this.session && this.session.send({ t: 'pe', id: this.session.id, elem }); },
   sendChat(txt) { this.session && this.session.send({ t: 'chat', id: this.session.id, txt: String(txt).slice(0, 120) }); },
+  sendFreeze(target, secs, from) { this.session && this.session.send({ t: 'frz', target, secs, from }); },
   sendHit(msg) { this.session && this.session.send({ t: 'hit', ...msg }); },
   sendDuel(msg) { this.session && this.session.send({ t: 'duel', ...msg }); },
   sendDuelTap(msg) { this.session && this.session.send({ t: 'dtap', ...msg }); },
@@ -3322,15 +3334,18 @@ function applyQuality(quality) {
   if (!G.renderer) return;
   if (q === 'low') {
     G.renderer.setPixelRatio(1);
-    if (G.sun) { G.sun.shadow.mapSize.set(1024, 1024); G.sun.shadow.map && G.sun.shadow.map.dispose && G.sun.shadow.map.dispose(); G.sun.shadow.map = null; }
+    // LOW is a real downgrade now: the sun stops casting (no shadows anywhere),
+    // bloom is off, crisp 1x pixels — an instant, obvious change the moment
+    // the button is pressed
+    if (G.sun) { G.sun.castShadow = false; G.sun.shadow.map && G.sun.shadow.map.dispose && G.sun.shadow.map.dispose(); G.sun.shadow.map = null; }
     G.bloomPass && (G.bloomPass.enabled = false);
   } else if (q === 'med') {
     G.renderer.setPixelRatio(Math.min(dpr, 1.35));
-    if (G.sun) { G.sun.shadow.mapSize.set(1536, 1536); G.sun.shadow.map && G.sun.shadow.map.dispose && G.sun.shadow.map.dispose(); G.sun.shadow.map = null; }
+    if (G.sun) { G.sun.castShadow = true; G.sun.shadow.mapSize.set(1536, 1536); G.sun.shadow.map && G.sun.shadow.map.dispose && G.sun.shadow.map.dispose(); G.sun.shadow.map = null; }
     G.bloomPass && (G.bloomPass.enabled = true);
   } else {
     G.renderer.setPixelRatio(Math.min(dpr, G.isMobile ? 1.5 : 2));
-    if (G.sun) { G.sun.shadow.mapSize.set(2048, 2048); G.sun.shadow.map && G.sun.shadow.map.dispose && G.sun.shadow.map.dispose(); G.sun.shadow.map = null; }
+    if (G.sun) { G.sun.castShadow = true; G.sun.shadow.mapSize.set(2048, 2048); G.sun.shadow.map && G.sun.shadow.map.dispose && G.sun.shadow.map.dispose(); G.sun.shadow.map = null; }
     G.bloomPass && (G.bloomPass.enabled = true);
   }
   G.renderer.setSize(innerWidth, innerHeight);
@@ -7366,11 +7381,9 @@ const VFX = {
         }
       }
       if (e._stunVfx) {
-        const s = e._stunVfx;
-        s.t += dt;
-        s.grp.position.set(e.pos.x, e.pos.y + 0.2, e.pos.z);
-        s.grp.rotation.y += dt * 7;
-        for (const arc of s.arcs) arc.visible = Math.random() < 0.82;
+        // SPARKS ONLY — the old spinning torus arcs (the "electricity around
+        // them" / shocked-looking rings) are gone; a stunned bender just
+        // crackles with hot spark grains
         if (Math.random() < dt * 16) {
           _sp.x = e.pos.x + rand(-0.4, 0.4); _sp.y = e.pos.y + rand(0.4, 1.9); _sp.z = e.pos.z + rand(-0.4, 0.4);
           _sv.x = rand(-1.4, 1.4); _sv.y = rand(-0.6, 1.4); _sv.z = rand(-1.4, 1.4);
@@ -7405,22 +7418,12 @@ const VFX = {
   },
   attachStunArcs(e) {
     if (e._stunVfx || !e.char) return;
-    const grp = new THREE.Group();
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffe25e, transparent: true, opacity: 0.9 });
-    const arcs = [];
-    for (let i = 0; i < 5; i++) {
-      const m = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.035, 4, 18, Math.PI * rand(0.5, 0.9)), mat);
-      m.position.set(rand(-0.3, 0.3), 0.6 + i * 0.28, rand(-0.3, 0.3));
-      m.rotation.set(rand(TAU), rand(TAU), rand(TAU));
-      grp.add(m); arcs.push(m);
-    }
-    G.scene.add(grp);
-    e._stunVfx = { grp, arcs, t: 0 };
+    // SPARKS ONLY: no torus rings / spinning group anymore — the flag simply
+    // arms the spark emitter in the per-frame loop above
+    e._stunVfx = { t: 0 };
   },
   detachStunArcs(e) {
     if (!e._stunVfx) return;
-    G.scene.remove(e._stunVfx.grp);
-    e._stunVfx.arcs.forEach((a) => a.geometry.dispose());
     e._stunVfx = null;
   },
   attachDischargeCharge(e) {
@@ -7506,6 +7509,26 @@ const VFX = {
       grp.add(s);
     }
     grp.position.set(x, 0.05, z);
+    G.scene.add(grp);
+    return grp;
+  },
+  makeIcePatch(x, z) {
+    // the glaze the ICE SPIKE TRAIL leaves behind: a frost circle on the
+    // road with a few small spikes frozen up out of it
+    const grp = new THREE.Group();
+    const glaze = new THREE.Mesh(new THREE.CircleGeometry(0.62, 10),
+      new THREE.MeshStandardMaterial({ color: 0xcfeef7, roughness: 0.12, transparent: true, opacity: 0.5, depthWrite: false }));
+    glaze.rotation.x = -Math.PI / 2;
+    glaze.position.y = 0.045;
+    grp.add(glaze);
+    const mat = new THREE.MeshStandardMaterial({ color: 0xcfeef7, emissive: 0x9fdcff, emissiveIntensity: 0.22, roughness: 0.18, transparent: true, opacity: 0.9, flatShading: true });
+    for (let i = 0; i < 3; i++) {
+      const s = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.34 + rand(0, 0.22), 5), mat);
+      s.position.set(rand(-0.35, 0.35), 0.16, rand(-0.35, 0.35));
+      s.rotation.set(rand(-0.35, 0.35), rand(TAU), rand(-0.35, 0.35));
+      grp.add(s);
+    }
+    grp.position.set(x, 0, z);
     G.scene.add(grp);
     return grp;
   },
@@ -14435,6 +14458,10 @@ const UI = {
   setTouchVisible(v) {
     $('touch-ui').classList.toggle('hidden', !v || !G.touch);
     if (!v || !G.touch) { G.mobileArmed = null; this.setArmed(null); }
+    // the mobile CHAT button rides the same gate — it must appear the moment a
+    // match/training starts (applyTouchMode only runs at boot or on a device
+    // switch, so entering a match used to leave the button hidden forever)
+    if (typeof Chat !== 'undefined' && Chat.showBtn) Chat.showBtn(!!G.touch && !!v && (G.mode === 'match' || G.mode === 'training'));
   },
   // the move currently RUNNING on my bender (stream on, inferno burning, bubble
   // held, quake channeling, dash running, wall standing, cast charging) — its
@@ -15042,7 +15069,14 @@ const UI = {
     // settings controls
     $('set-sens').oninput = (e) => { S.sens = +e.target.value; };
     $('set-vol').oninput = (e) => { S.vol = +e.target.value; SFX.setVol(S.vol); };
-    this.seg('set-quality', 'quality', (v) => { S.quality = v; applyQuality(v); }, 'high');
+    // graphics choice sticks across sessions (loaded before the first build so
+    // the world comes up already at the chosen quality)
+    const savedQ = (() => { try { return localStorage.getItem('elemental.quality') || 'high'; } catch (e) { return 'high'; } })();
+    this.seg('set-quality', 'q', (v) => {
+      S.quality = v;
+      try { localStorage.setItem('elemental.quality', v); } catch (e) {}
+      applyQuality(v);
+    }, savedQ);   // buttons use data-q — the old 'quality' key matched nothing, so LOW/MED never actually applied
     this.seg('set-bo', 'bo', (v) => { S.bo = +v; if (Game.mpCfg) Game.mpCfg.bo = +v; }, '3');
 
     // HUD ability buttons (desktop clicking) — every visible button casts; the
@@ -15147,12 +15181,13 @@ const Chat = {
     });
     this.input.addEventListener('keyup', (e) => { if (e.key === 'Escape') this.close(); });
     if (this.btn) this.btn.onclick = () => { SFX.uiClick(); this.toggle(); };
-    // PC: Enter opens the box (typing guard keeps game keys out while open)
+    // PC: the `/~ key (Backquote) opens the box — Enter still works too.
+    // (Typing guard keeps game keys out while the box is open.)
     addEventListener('keydown', (e) => {
       if (this.open || !(G.mode === 'match' || G.mode === 'training') || G.paused) return;
       const tg = e.target;
       if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA')) return;
-      if (e.key === 'Enter') { e.preventDefault(); this.openBox(); }
+      if (e.key === '`' || e.key === '~' || e.code === 'Backquote' || e.key === 'Enter') { e.preventDefault(); this.openBox(); }
     });
   },
   toggle() { this.open ? this.close() : this.openBox(); },
@@ -15511,6 +15546,10 @@ const Game = {
     }
     VFX.earthWalls = [];
     G.fireTrails = []; G.firePatches = []; G.rockSlams = [];   // the C / V ability sims reset with the match
+    for (const p of (G.icePatches || [])) {                    // the ice trail's glaze goes with it (meshes disposed)
+      if (p.mesh) { G.scene.remove(p.mesh); p.mesh.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); }
+    }
+    G.icePatches = [];
     // CHLOROKINESIS: any spores channel dies with the match — orbs, maples,
     // tendrils and homing spores all go with it
     for (const e of G.entities) { if (e._sporesT !== undefined && e._sporesT !== null) e.endSpores('matchEnd'); }
@@ -16391,6 +16430,20 @@ const Game = {
       if (t && t.kind === 'bot') this._netHitApply(t, m.dmg, m.from, m.kind, { x: m.p[0], y: m.p[1], z: m.p[2] });
     }
   },
+  // ---------- net freeze intake (NO damage — the glaze only holds you) ----------
+  // Same authority pattern as onNetHit: my own body freezes on my client,
+  // bots freeze on the host. applyFreeze clamps repeats, so a bender wading
+  // through several patches at once can never stack a longer hold.
+  onNetFreeze(m) {
+    const secs = Math.max(0, Math.min(8, +m.secs || 0));
+    if (!secs) return;
+    const me = G.me;
+    if (me && m.target === me.id) { me.applyFreeze(secs, m.from || null); return; }
+    if (this.isMatchHost) {
+      const t = G.entities.find((x) => x.id === m.target);
+      if (t && t.kind === 'bot') t.applyFreeze(secs, m.from || null);
+    }
+  },
   // ---------- attack-vs-attack collisions (collision levels) ----------
   // Two hostile attacks in flight meet: equal levels cancel both; the higher
   // level survives with its level REDUCED by the lower one (5 vs 2 → 2 bursts,
@@ -16674,15 +16727,17 @@ const Game = {
     }
   },
 
-  // the trail sim: snakes forward, drips patches, explodes on first contact
+  // the trail sim: snakes forward, drips glaze patches, explodes on first contact
   spawnSpikeTrail(owner, x, z, dx, dz, visualOnly) {
     G.spikeTrails = G.spikeTrails || [];
-    G.spikeTrails.push({ owner, x, z, dx, dz, traveled: 0, ttl: CFG.STRAIL_RANGE / CFG.STRAIL_SPEED + 0.5, visualOnly,
+    G.icePatches = G.icePatches || [];
+    G.spikeTrails.push({ owner, x, z, dx, dz, traveled: 0, ttl: CFG.STRAIL_RANGE / CFG.STRAIL_SPEED + 0.5, patchAcc: 0, visualOnly,
       head: VFX.makeSpikeTrailHead(x, z) });
     SFX.freeze({ x, y: 0.3, z }, 0.8);
   },
   updateSpikeTrails(dt) {
     G.spikeTrails = G.spikeTrails || [];
+    G.icePatches = G.icePatches || [];
     for (const tr of [...G.spikeTrails]) {
       tr.ttl -= dt;
       const step = CFG.STRAIL_SPEED * dt;
@@ -16691,6 +16746,13 @@ const Game = {
       if (tr.head) { tr.head.position.x = tr.x; tr.head.position.z = tr.z; tr.head.rotation.y += dt * 6; }
       if (Math.random() < dt * 20) VFX.foam({ x: tr.x + rand(-0.25, 0.25), y: 0.3, z: tr.z + rand(-0.25, 0.25) },
         { x: rand(-0.5, 0.5), y: rand(1.2, 2.4), z: rand(-0.5, 0.5) }, rand(0.3, 0.5), rand(0.14, 0.26), { alpha: 0.5, color: [0.82, 0.93, 1] });
+      // THE TRAIL IT LEAVES: a glaze patch dripped every ~0.55 m along the path
+      tr.patchAcc += step;
+      if (tr.patchAcc >= CFG.STRAIL_PATCH_GAP) {
+        tr.patchAcc -= CFG.STRAIL_PATCH_GAP;
+        G.icePatches.push({ x: tr.x, z: tr.z, ttl: CFG.STRAIL_PATCH_TTL, owner: tr.owner, visualOnly: tr.visualOnly,
+          mesh: VFX.makeIcePatch(tr.x, tr.z) });
+      }
       let boom = tr.traveled >= CFG.STRAIL_RANGE || tr.ttl <= 0 || Math.hypot(tr.x, tr.z) > CFG.ARENA_R - 1.2;
       if (!boom && !tr.visualOnly) {
         for (const e of G.entities) {
@@ -16711,6 +16773,37 @@ const Game = {
         G.spikeTrails.splice(G.spikeTrails.indexOf(tr), 1);
       }
     }
+    // the glaze it left behind: touching a patch FREEZES you — the patches
+    // deal NO damage at all, the freeze is the entire threat
+    for (const p of [...G.icePatches]) {
+      p.ttl -= dt;
+      if (Math.random() < dt * 5) {
+        _sp.x = p.x + rand(-0.3, 0.3); _sp.y = 0.3; _sp.z = p.z + rand(-0.3, 0.3);
+        _sv.x = rand(-0.3, 0.3); _sv.y = rand(0.6, 1.4); _sv.z = rand(-0.3, 0.3);
+        VFX.foam(_sp, _sv, rand(0.4, 0.7), rand(0.05, 0.1), { alpha: 0.4, color: [0.82, 0.93, 1] });
+      }
+      if (!p.visualOnly) {
+        for (const e of G.entities) {
+          if (!e.alive || e.state === 'ko') continue;
+          if (e.team >= 0 && p.owner.team >= 0 && e.team === p.owner.team) continue;   // teammates glide over it
+          if ((e._frozenT || 0) > 0) continue;                                         // already encased
+          if (Math.hypot(e.pos.x - p.x, e.pos.z - p.z) <= CFG.STRAIL_PATCH_R) this.freezeTouch(p.owner, e);
+        }
+      }
+      if (p.ttl <= 0) {
+        if (p.mesh) { G.scene.remove(p.mesh); p.mesh.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); }
+        G.icePatches.splice(G.icePatches.indexOf(p), 1);
+      }
+    }
+  },
+  // freeze routing, mirror of dealDamage: my own body and dummies freeze here,
+  // bots freeze on the host, remote benders freeze on THEIR client (a 'frz'
+  // message — freeze only, zero damage, so the 'hit' clamp can never eat it)
+  freezeTouch(owner, e) {
+    if (!e.alive) return;
+    if (e.local || e.kind === 'dummy') { e.applyFreeze(CFG.STRAIL_FREEZE, owner.id); return; }
+    if (e.kind === 'bot') { if (this.isMatchHost) e.applyFreeze(CFG.STRAIL_FREEZE, owner.id); return; }
+    if (Net.session) Net.sendFreeze(e.id, CFG.STRAIL_FREEZE, owner.id);
   },
   explodeSpikeTrail(tr) {
     const bx = tr.x, bz = tr.z;
@@ -17868,7 +17961,7 @@ const Game = {
   togglePause(p) {
     G.paused = p;
     if (p) UI.showScreen('pause');
-    else { UI.hideScreens(); $('hud').classList.remove('hidden'); if (typeof Chat !== 'undefined' && Chat.showBtn) Chat.showBtn(true); }
+    else { UI.hideScreens(); $('hud').classList.remove('hidden'); if (typeof Chat !== 'undefined' && Chat.showBtn) Chat.showBtn(!!G.touch && (G.mode === 'match' || G.mode === 'training')); }
     UI.setTouchVisible(!p && (G.mode === 'match' || G.mode === 'training'));
     if (document.exitPointerLock && p) document.exitPointerLock();
   },
@@ -18199,6 +18292,7 @@ Net.gameHandlers = {
   onChat: (m) => Game.onPeerChat(m),
   onAbility: (m) => Game.onNetAbility(m),
   onHit: (m) => Game.onNetHit(m),
+  onFreeze: (m) => Game.onNetFreeze(m),
   onRound: (m) => Game.onRoundMsg(m),
   onDuel: (m) => Game.onNetDuel(m),
   onDuelTap: (m) => Game.onNetDuelTap(m),
