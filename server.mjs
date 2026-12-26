@@ -44,7 +44,8 @@
 
 import { createServer } from 'node:http';
 import { createReadStream, createWriteStream, statSync } from 'node:fs';
-import { stat, mkdir, rename, unlink, readFile, writeFile } from 'node:fs/promises';
+import { stat, mkdir, rename, unlink, readFile, writeFile, statfs } from 'node:fs/promises';
+import zlib from 'node:zlib';
 import { pipeline } from 'node:stream/promises';
 import { Readable, Transform } from 'node:stream';
 import path from 'node:path';
@@ -92,6 +93,15 @@ const CONV_TMP_BIN = path.join(CACHE_DIR, '.glb-bin.tmp');
 // id can rejoin and continue the fight
 const RC_GRACE_MS = Number(process.env.MQTT_RC_GRACE_MS || 90000);
 
+// ── STORAGE GUARD (Railway hard cap) ─────────────────────────────────────────
+// The service may use AT MOST (provided storage − 100 MB). The moment free
+// space would drop below the reserve, EVERY write path refuses: the 548 MB map
+// download is refused/aborted, GLB conversions are refused, sidecars are not
+// written. Nothing gets through, so the platform never runs out of disk and
+// the service is never charged or shut down for storage.
+//   STORAGE_RESERVE_MB  (default 100)
+const STORAGE_RESERVE_BYTES = Math.max(0, Number(process.env.STORAGE_RESERVE_MB ?? 100)) * 1024 * 1024;
+
 const DL_ATTEMPTS = Number(process.env.MAP_ATTEMPTS || 5);
 const DL_TIMEOUT_MS = Number(process.env.MAP_TIMEOUT_MS || 30 * 60_000);   // whole-download cap
 const RETRY_MS = Number(process.env.MAP_RETRY_MS || 5 * 60_000);           // background re-try gap
@@ -108,6 +118,62 @@ const fmtBytes = (n) => n >= (1 << 30) ? (n / (1 << 30)).toFixed(2) + ' GiB'
   : n >= (1 << 20) ? (n / (1 << 20)).toFixed(1) + ' MiB'
   : n >= 1024 ? (n / 1024).toFixed(1) + ' KiB' : n + ' B';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ─── storage guard: statfs-backed hard cap ─────────────────────────────────────
+class StorageGuardError extends Error {
+  constructor(msg) { super(msg); this.storageBlocked = true; }
+}
+
+let _fsCache = { t: 0, free: null, total: null };
+async function storageInfo() {
+  // small cache so a burst of requests does not hammer statfs
+  if (Date.now() - _fsCache.t < 1500) return _fsCache;
+  try {
+    try { await mkdir(CACHE_DIR, { recursive: true }); } catch { /* exists */ }
+    const s = await statfs(CACHE_DIR);
+    _fsCache = { t: Date.now(), free: Number(s.bavail) * Number(s.bsize), total: Number(s.blocks) * Number(s.bsize) };
+  } catch (e) {
+    _fsCache = { t: Date.now(), free: null, total: null };   // unknown — fail OPEN with a log
+    logErr('[storage] statfs failed:', (e && e.message) || e);
+  }
+  return _fsCache;
+}
+
+async function storageState() {
+  const { free, total } = await storageInfo();
+  const blocked = free !== null ? (free <= STORAGE_RESERVE_BYTES) : false;
+  return {
+    free, total,
+    reserveBytes: STORAGE_RESERVE_BYTES,
+    reserveHuman: fmtBytes(STORAGE_RESERVE_BYTES),
+    usableBytes: free === null ? null : Math.max(0, free - STORAGE_RESERVE_BYTES),
+    blocked,
+    policy: 'max usage = provided storage − 100 MB reserve',
+  };
+}
+
+// Throws StorageGuardError when writing `need` bytes would cross the reserve.
+async function assertWritable(need = 0, what = 'write') {
+  const st = await storageState();
+  if (st.free === null) return;                               // cannot know — fail open
+  if (st.free - need < STORAGE_RESERVE_BYTES) {
+    throw new StorageGuardError(`storage guard: ${fmtBytes(st.free)} free, reserve ${fmtBytes(STORAGE_RESERVE_BYTES)} — ${what} of ${fmtBytes(need)} refused (max usage = provided − 100 MB)`);
+  }
+}
+
+// Safety valve: when the reserve is crossed and nothing is running, drop the
+// resumable .part and the converter temp files — they are the only multi-
+// hundred-MB things this server ever writes, and clearing them restores the
+// headroom the guard needs to ever run again.
+async function cleanupWhenBlocked() {
+  if (ensuring) return;
+  for (const p of [PART_PATH, CONV_TMP_JSON, CONV_TMP_BIN]) {
+    try {
+      const s = await stat(p);
+      if (s.size > 0) { await unlink(p); log(`[storage] cleared ${path.basename(p)} (${fmtBytes(s.size)}) to restore the reserve`); }
+    } catch { /* already gone */ }
+  }
+}
 
 function findClientHtml() {
   // index.html is the one and only game filename (matches the Elemental repo on GitHub);
@@ -199,6 +265,20 @@ function runEnsure() {
 async function ensureMapOnce() {
   const expectedSha = VERIFY ? MAP_SHA256 : null;
 
+  // STORAGE GUARD (pre-flight): the pipeline (548 MB source + GLB twin + temp
+  // files) needs real headroom — refuse BEFORE the first byte when the reserve
+  // is tight, clear stale temp files, and retry later from the background loop
+  {
+    const st = await storageState();
+    if (st.blocked) {
+      await cleanupWhenBlocked();
+      setPatch({ status: 'error', error: `storage guard: below the ${fmtBytes(STORAGE_RESERVE_BYTES)} reserve — writes blocked until space frees` });
+      logErr(`[map] ✖ storage guard: ${fmtBytes(st.free)} free < reserve ${fmtBytes(STORAGE_RESERVE_BYTES)} — download/conversion refused (nothing gets through)`);
+      scheduleRetry('storage guard blocked');
+      return;
+    }
+  }
+
   if (SRC_IS_GLTF) {
     // the configured asset is already binary — original flow, byte for byte
     const st0 = await safeStat(MAP_PATH);
@@ -215,6 +295,7 @@ async function ensureMapOnce() {
       log(`[map] verifying cached map (${fmtBytes(st0.size)})…`);
       const sha = await sha256File(MAP_PATH);
       if (!expectedSha || sha === expectedSha) {
+        await assertWritable(64, 'map sidecar');
         await writeFile(SIDECAR_PATH, `${sha}  ${st0.size}\n`, 'utf8');
         setPatch({ status: 'ready', note: null, bytes: st0.size, total: st0.size, sha256: sha, shaFile: path.basename(MAP_PATH), error: null, readyAt: Date.now() });
         log(`[map] cache verified — sha256=${sha.slice(0, 12)}…`);
@@ -257,6 +338,7 @@ async function ensureMapOnce() {
       log(`[map] verifying cached map (${fmtBytes(st.size)})…`);
       const sha = await sha256File(MAP_PATH);
       if (!expectedSha || sha === expectedSha) {
+        await assertWritable(64, 'map sidecar');
         await writeFile(SIDECAR_PATH, `${sha}  ${st.size}\n`, 'utf8');
         haveSource = true;
         log(`[map] cache verified — sha256=${sha.slice(0, 12)}…`);
@@ -307,12 +389,17 @@ async function convertAndPublish() {
     setPatch({ status: 'ready', note: null, bytes: gst.size, total: gst.size, sha256: gside[0], shaFile: GLB_NAME, error: null, readyAt: Date.now() });
     return;
   }
+  // STORAGE GUARD: conversion streams source → tmp JSON + tmp BIN + final GLB;
+  // refuse to start when the reserve would be crossed mid-way
+  const srcSt = await safeStat(MAP_PATH);
+  await assertWritable(srcSt ? srcSt.size * 1.1 : 0, 'GLB conversion');
   setPatch({ status: 'downloading', note: 'converting the Modern City to the browser-friendly GLB', bytes: 0, total: 0 });
   log(`[map] converting the JSON .gltf into the binary .glb (streaming, one-time)…`);
   const t0 = Date.now();
   const res = await convertGltfToGlb(MAP_PATH, GLB_PATH, CONV_TMP_JSON, CONV_TMP_BIN);
   setPatch({ note: 'hashing the GLB' });
   const sha = await sha256File(GLB_PATH);
+  await assertWritable(64, 'GLB sidecar');
   await writeFile(GLB_SIDECAR_PATH, `${sha}  ${res.size}\n`, 'utf8');
   setPatch({ status: 'ready', note: null, bytes: res.size, total: res.size, sha256: sha, shaFile: GLB_NAME, error: null, readyAt: Date.now() });
   log(`[map] ✔ GLB published: ${fmtBytes(res.size)} in ${((Date.now() - t0) / 1000).toFixed(1)}s — clients stream /map/${GLB_NAME}`);
@@ -655,6 +742,10 @@ async function downloadAttempt(expectedSha) {
   const part = await safeStat(PART_PATH);
   const resumeBytes = part && part.size > 0 ? part.size : 0;
 
+  // STORAGE GUARD: refuse to dial when the reserve is already tight — nothing
+  // gets through once (provided − 100 MB) is spent
+  await assertWritable(0, 'map download');
+
   const signal = AbortSignal.any([shutdown.controller.signal, AbortSignal.timeout(DL_TIMEOUT_MS)]);
   const headers = { 'user-agent': 'elemental-map-server/3.3 (+node)' };
   if (resumeBytes > 0) headers.range = `bytes=${resumeBytes}-`;
@@ -700,8 +791,9 @@ async function downloadAttempt(expectedSha) {
   }
   let n = 0;                                            // bytes received this attempt
   let nextMark = 64 << 20;                              // progress log every 64 MiB
+  let nextGuard = 32 << 20;                             // storage-guard check every 32 MiB
   const tap = new Transform({
-    transform(chunk, _enc, cb) {
+    async transform(chunk, _enc, cb) {
       hash.update(chunk);
       n += chunk.length;
       if (n >= nextMark) {
@@ -709,6 +801,11 @@ async function downloadAttempt(expectedSha) {
         const done = mode === 'append' ? resumeBytes + n : n;
         log(`[map]   ${fmtBytes(done)}${total ? ' / ' + fmtBytes(total) : ''} (${Math.round((done / (total || done)) * 100)}%)`);
         setPatch({ bytes: done, total: total || done });
+      }
+      if (n >= nextGuard) {
+        nextGuard += 32 << 20;
+        try { await assertWritable(0, 'streamed map download'); }
+        catch (err) { cb(err); return; }                // abort mid-stream — the .part stays for resume
       }
       cb(null, chunk);
     },
@@ -773,10 +870,11 @@ async function route(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') { json(res, 405, { error: 'method not allowed' }); return; }
 
   if (p === '/' || p === '/index.html') return serveGame(req, res);
-  if (p === '/healthz') return json(res, 200, { ok: true, map: publicState() });
+  if (p === '/healthz') return json(res, 200, { ok: true, storage: await storageState(), map: publicState() });
   if (p === '/api/servers') return json(res, 200, serversPublicState());
   if (p === '/api/join-random') return json(res, 200, joinRandomRoom());
   if (p === '/api/map/status') return json(res, 200, publicState());
+  if (p === '/api/storage') return json(res, 200, await storageState());
   if (p === '/map') { res.writeHead(302, { Location: `/map/${GLB_NAME}` }); res.end(); return; }
   if (p === `/map/${MAP_NAME}` || p === `/map/${GLB_NAME}`) return serveMap(req, res);
   json(res, 404, { error: 'not found', endpoints: { game: '/', map: `/map/${GLB_NAME}`, status: '/api/map/status' } });
@@ -792,6 +890,7 @@ async function route(req, res) {
 const PATCH_FILE = path.join(HERE, 'client-patch.diff');
 const PATCH_ENABLED = process.env.CLIENT_PATCH !== '0';
 let _patchCache = null;                              // { srcSize, srcMtime, html, patched }
+let _gzipCache = null;                               // { srcSize, srcMtime, patched, buf } — gzipped client
 
 // parse a unified diff (-U0) into hunks: { line, count, removed[], lines[] }
 // (count==0 ⇒ pure insertion AFTER original line `line`)
@@ -886,12 +985,25 @@ async function serveGame(req, res) {
   } else {
     body = await readFile(CLIENT_HTML, 'utf8');
   }
-  const outBuf = Buffer.from(body, 'utf8');
+  // PERF (v4.0): the client is ~14 MB of text — gzip cuts the boot download to
+  // a fraction. Cached per (size, mtime, patched) so it compresses exactly once
+  // per rebuild, never per request.
+  let outBuf = Buffer.from(body, 'utf8');
+  const canGzip = String(req.headers['accept-encoding'] || '').includes('gzip');
+  if (canGzip) {
+    if (!_gzipCache || _gzipCache.srcSize !== st.size || _gzipCache.srcMtime !== Number(st.mtimeMs) || _gzipCache.patched !== patched) {
+      const t0 = Date.now();
+      _gzipCache = { srcSize: st.size, srcMtime: Number(st.mtimeMs), patched, buf: zlib.gzipSync(Buffer.from(body, 'utf8'), { level: 6 }) };
+      log(`[gzip] client payload ${fmtBytes(outBuf.length)} → ${fmtBytes(_gzipCache.buf.length)} (${Math.round((1 - _gzipCache.buf.length / outBuf.length) * 100)}% smaller) in ${Date.now() - t0}ms`);
+    }
+    outBuf = _gzipCache.buf;
+  }
   res.writeHead(200, {
     'Content-Type': 'text/html; charset=utf-8',
     'Content-Length': outBuf.length,
     'Cache-Control': 'no-cache',                       // game updates reach players immediately
     ETag: etag,
+    ...(canGzip ? { 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' } : {}),
   });
   if (req.method === 'HEAD') { res.end(); return; }
   res.end(outBuf);
@@ -1435,6 +1547,7 @@ server.listen(PORT, HOST, () => {
   log(`   integrity    : ${VERIFY ? 'sha256 ' + MAP_SHA256.slice(0, 12) + '…' : 'skipped'}`);
   log(`   reconnect    : dropped players' seats held ${Math.round(RC_GRACE_MS / 1000)}s (MQTT_RC_GRACE_MS)`);
   log(`   client patch : ${PATCH_ENABLED ? 'enabled (client-patch.diff)' : 'disabled'}`);
+  log(`   storage guard: writes blocked when free space drops below ${fmtBytes(STORAGE_RESERVE_BYTES)} (STORAGE_RESERVE_MB) — /api/storage`);
   if (!CLIENT_HTML) logErr('   ⚠ no game client HTML found — drop index.html next to server.mjs or set CLIENT_HTML');
   log('─────────────────────────────────────────────────────────────');
   if (PRELOAD) runEnsure();                            // fetch the map on startup

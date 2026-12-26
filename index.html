@@ -508,7 +508,7 @@ body.touch .hud-abilities { display: none !important; }
         <button id="btn-settings" class="mbtn">SETTINGS</button>
       </div>
       <div class="menu-char-chip" id="menu-char-chip">CHARACTER: <b>default bender</b></div>
-      <div class="menu-foot">v3.4 — chat with a clean mouth · noise that carries distance · sharper ice arts · discharge &amp; blitz</div>
+      <div class="menu-foot">v4.0 — railway servers · flight on H (fire + air) · living lightning · volumetric ice · warp-free air · 1 Hz resources</div>
     </div>
   </div>
 
@@ -747,6 +747,7 @@ body.touch .hud-abilities { display: none !important; }
             <tr><td>Right Shift</td><td>Roll — long dodge (5 stamina)</td></tr>
             <tr><td>Wheel</td><td>Camera zoom</td></tr>
             <tr><td>Esc</td><td>Release shift lock / pause</td></tr>
+            <tr><td>H</td><td>FLIGHT — Fire &amp; Air only · toggle · fly EXACTLY where the camera looks (forward/back/strafe are camera-relative) · the body tilts into the flight vector · 10 Chi/s = 50 s of flight from full Chi · Space climbs, C drops</td></tr>
           </table>
           <div class="howto-h">THE SEVEN KINESIS</div>
           <div class="howto-p">PYROkinesis bends fire · HYDROkinesis bends water · GEOkinesis bends earth · AEROkinesis bends air · ELECTROkinesis bends electricity (its only art: the yellow bolt) · CRYOkinesis bends ice (its only art: ice spikes). Pick a discipline and your character stands on the left stage wearing its aura — tap any move and your bender PERFORMS it there while the voice reads its name, description, damage, Chi and cooldown. On death your bender falls with a real dying animation — a random one of five, different every time.</div>
@@ -793,7 +794,7 @@ body.touch .hud-abilities { display: none !important; }
             <tr><td>R</td><td>Air Bubble — a bubble snaps around the AIMED OPPONENT and LIFTS them helpless; click / SPACE / THROW to fling them (HOLD to charge a bigger fling) · 8 s cooldown once it snaps shut</td></tr>
             <tr><td>V</td><td>Windride — 130 Chi · the air lifts you high and you siphon the breath out of everyone below · 17 s cooldown</td></tr>
             <tr><td>E</td><td>Air Bubble Shield — 40 Chi · the vortex sphere wraps around YOU (60 HP); the air churns so you SEE it · tap E again to release it</td></tr>
-            <tr><td>G</td><td>Air Stream — 5 Chi/s · a torrent of wind from your raised palm — fine wind lines and carried leaves</td></tr>
+            <tr><td>G</td><td>Air Stream — 5 Chi/s · a torrent of wind from your raised palm — spiraling dust motes and carried debris, no lines, no screen warp</td></tr>
           </table>
         </div>
         <div>
@@ -1176,6 +1177,13 @@ const CFG = {
   // the siphon lasts 5 s, 130 chi.
   LV_COST: 130, LV_TIME: 5, LV_RADIUS: 10.5, LV_TICK: 1 / 20,
   LV_WINDUP: 0.85, LV_RISE_T: 1.0, LV_RISE_H: 4.4, LV_CD: 17,
+  // ═══════════ FLIGHT (Fire + Air ONLY — H key) ═══════════
+  // Strictly camera-relative flight: W/S fly along the FULL camera orientation
+  // (look up → climb), A/D strafe, Space climbs, C/Ctrl descends. The body
+  // rotates to face the flight vector and TILTS into it (critically damped).
+  // 10 Chi per second — applied in the consolidated 1 Hz resource tick, so a
+  // full 500 Chi bar is EXACTLY 50 seconds of continuous flight.
+  FLY_DRAIN: 10, FLY_SPEED: 10.5, FLY_ACCEL: 0.00004, FLY_MAX_H: 16, FLY_MIN_H: 0.4,
   // charged bubble throw: R / Q (or a held THROW button) hurls the captive —
   // the longer the press the harder the fling (tap = quick throw)
   BUB_THROW_CH: 1.75, BUB_THROW_CHARGE_T: 1.4,
@@ -1208,7 +1216,8 @@ const CFG = {
   // a 6-second duel; the loser is thrown FURTHER with the repulse ragdoll.
   STREAM_COST: 5,                             // small opening pulse; the flow costs 1 chi per 1/5 s
   STREAM_RANGE: 8.5, STREAM_R0: 0.3, STREAM_R1: 0.55,   // jet length + contact cone (tight BEAM cone now)
-  STREAM_TICK: 0.1, STREAM_CHI_TICK: 0.2, STREAM_CD: 2,     // 1 HP per 1/10 s; chi still 1 per 1/5 s
+  STREAM_TICK: 0.1, STREAM_CHI_TICK: 0.2, STREAM_CD: 2,     // legacy cadence — superseded by the consolidated rates below
+  STREAM_DMG_HZ: 10, STREAM_CHI_HZ: 5,                      // CONSOLIDATED: 10 dmg/s + 5 chi/s delivered as ONE update per second
   STREAM_STICK: 1.35,                         // eager stick: contact grace corridor around the beam
   STREAM_DUEL_DOT: 0.72, STREAM_KB: 10.5, STREAM_KB_UP: 3.9,   // facing dot + loser launch
   // the stream duel sphere: an outside attack absorbed by the sphere adds its
@@ -1234,9 +1243,9 @@ const CFG = {
   WAVE_COL: 5,                           // the breaker is a level-5 mass: it bursts every attack that hits it, and the tornado (suck cap 4) can never yank it in
   // ═══════════ CRYOKINESIS — the five new arts ═══════════
   // G — ICE STREAM: the element stream wearing frost. Continuous contact for
-  // ICST_FREEZE_T (5 s) ENCASES the victim in ice for 3 s; the encasement
-  // breaks (shatters) and the very next 5 s of contact freezes them again.
-  ICST_FREEZE_T: 5, ICST_HOLD: 3,
+  // ICST_FREEZE_T (3 s) ENCASES the victim in ice for 3 s; the encasement
+  // breaks (shatters) and the very next 3 s of contact freezes them again.
+  ICST_FREEZE_T: 3, ICST_HOLD: 3,
   // C — ICE SPIKE TRAIL: the fire trail wearing ice. The spiked head skims the
   // ground along the aim; on ANY contact (a bender OR an object) it BURSTS
   // into a fan of bigger spikes — a caught bender is frozen 3 s inside them.
@@ -1273,7 +1282,7 @@ const CFG = {
   // frozen / stun bookkeeping (shared by the ice + electric arts)
   FREEZE_VIZ_MELT: 4,                     // frost clusters glued to a limb melt away after this
   ARENA_R: 25.2,
-  BUILD: 'v3.4-ice-electric',
+  BUILD: 'v4.0-railway-flight',
   // ---- v2.11 COOLDOWN CHARGES: these moves hold several shots and regen
   // one every CD_RECHARGE seconds (shoot one fireball, the second is back
   // in 2 s; shoot both, they come back one at a time) ----
@@ -1295,6 +1304,573 @@ const CFG = {
 // moment the victim leaves the torrent's cone/range the hurt stops, no counting
 // damage carried on a ghost.
 CFG.INF_TICK_S = 1 / 35;
+
+// ═══════════════════════════════════════════════════════════════════════════
+// v4.0 SYSTEM BLOCK — flight · living electricity · warp-free air · trails ·
+// impact frames · dynamic resolution · building fracture · ice spike fields
+// (every system here is pooled, dt-based and mobile-aware; nothing allocates
+// per frame in steady state)
+// ═══════════════════════════════════════════════════════════════════════════
+
+// scratch vectors (module-level, reused every frame — zero GC pressure)
+const _fv1 = new THREE.Vector3(), _fv2 = new THREE.Vector3(), _fv3 = new THREE.Vector3(),
+  _fv4 = new THREE.Vector3(), _fv5 = new THREE.Vector3(), _fv6 = new THREE.Vector3(),
+  _fv7 = new THREE.Vector3(), _tA = new THREE.Vector3(), _tB = new THREE.Vector3(),
+  _tC = new THREE.Vector3(), _eD = new THREE.Vector3(), _eS = new THREE.Vector3(),
+  _eS2 = new THREE.Vector3(), _eX = new THREE.Vector3(1, 0, 0), _eU = new THREE.Vector3(0, 1, 0);
+const _eTmp = { x: 0, y: 0, z: 0 };
+
+// ─── PERF: dynamic resolution — the single best lag killer ──────────────────
+// Watches the real frame pace and slides the render scale between 0.66× and
+// the quality cap in small steps. Never fights the user's quality setting —
+// it only scales WITHIN it. A 1.6 s cooldown after every change stops oscillation.
+const Perf = {
+  _acc: 0, _n: 0, _cool: 0, _scale: 1,
+  frame(dt) {
+    if (!G.renderer) return;
+    this._acc += dt; this._n++; this._cool -= dt;
+    if (this._acc >= 0.75) { this._fps = this._n / this._acc; this._acc = 0; this._n = 0; if (this._cool <= 0) this._tune(); }
+  },
+  _tune() {
+    const q = G.settings.quality;
+    if (q === 'low') return;                       // low already renders at 1× — nothing to give back
+    const dpr = window.devicePixelRatio || 1;
+    const base = (q === 'med') ? Math.min(dpr, 1.35) : Math.min(dpr, G.isMobile ? 1.5 : 1.75);
+    let s = this._scale;
+    if ((this._fps || 60) < 42) s = Math.max(0.66, s - 0.17);
+    else if ((this._fps || 60) > 57 && s < 1) s = Math.min(1, s + 0.08);
+    if (s !== this._scale) {
+      this._scale = s;
+      G.renderer.setPixelRatio(base * s);
+      G.renderer.setSize(innerWidth, innerHeight);
+      if (G.composer) { G.composer.setPixelRatio && G.composer.setPixelRatio(base * s); G.composer.setSize(innerWidth, innerHeight); }
+      this._cool = 1.6;
+    }
+  },
+};
+
+// ─── IMPACT: hit-stop + flash rings — grounded, weighty hits ────────────────
+// hitStop dips the WORLD's dt for a few frames (animations, particles, the
+// works) so a landing strike reads as mass. Flash rings are pooled additive
+// geometry on the ground — real objects, never a screen effect.
+const Impact = {
+  _t: 1, _dur: 0, _scale: 1, _rings: [], _geo: null,
+  hitStop(scale = 0.15, ms = 65) {
+    const active = this._t < this._dur;
+    if (!active || scale < this._scale) { this._scale = Math.min(scale, active ? this._scale : scale); this._t = 0; this._dur = ms / 1000; }
+  },
+  timeScale(dtRaw) {
+    if (this._t < this._dur) { this._t += dtRaw; return this._scale; }
+    this._scale = 1;
+    return 1;
+  },
+  flash(x, y, z, color = 0xffffff) {
+    if (!this._geo) {
+      this._geo = new THREE.RingGeometry(0.55, 0.62, 32);
+    }
+    if (this._rings.length > 10) return;
+    const m = new THREE.Mesh(this._geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, Math.max(0.08, y - 0.6), z);
+    m.userData.t = 0;
+    G.scene.add(m);
+    this._rings.push(m);
+  },
+  update(dt) {
+    for (let i = this._rings.length - 1; i >= 0; i--) {
+      const m = this._rings[i]; const f = (m.userData.t += dt) / 0.3;
+      if (f >= 1) { G.scene.remove(m); m.material.dispose(); this._rings.splice(i, 1); continue; }
+      m.scale.setScalar(1 + (1 - Math.pow(1 - f, 2.4)) * 6);      // easeOut ring punch
+      m.material.opacity = 0.85 * (1 - f) * (1 - f);
+    }
+  },
+};
+
+// ─── ELECTRIC: procedural noise arcs — the current is never a static mesh ───
+// Midpoint-displacement jagged lines with pinned ends and a sine envelope,
+// re-jittered at 25 Hz. Additive blending everywhere; branch sparks jump off
+// the stream arcs; the strike's forks re-crawl while they live.
+const Electric = {
+  _reT: 0,
+  makeArcs(n) {
+    const arcs = [];
+    for (let i = 0; i < n; i++) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(17 * 3), 3));
+      const mat = new THREE.LineBasicMaterial({ color: i === 0 ? 0xfff3a8 : 0xffe25e, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+      const line = new THREE.Line(geo, mat);
+      line.frustumCulled = false;
+      G.scene.add(line);
+      arcs.push(line);
+    }
+    return arcs;
+  },
+  refresh(line, a, b, amp, segs = 16) {
+    const pos = line.geometry.attributes.position.array;
+    _eD.subVectors(b, a); const len = _eD.length() || 0.001; _eD.normalize();
+    _eS.crossVectors(_eD, Math.abs(_eD.y) < 0.9 ? _eU : _eX).normalize();
+    _eS2.crossVectors(_eD, _eS).normalize();
+    for (let i = 0; i <= segs; i++) {
+      const f = i / segs;
+      const env = Math.sin(Math.min(1, f * 1.1) * Math.PI);      // smooth envelope — pinned, calm ends
+      const j = (i === 0 || i === segs ? amp * 0.06 : amp) * env;
+      const o = i * 3;
+      pos[o] = a.x + _eD.x * len * f + _eS.x * rand(-1, 1) * j + _eS2.x * rand(-1, 1) * j;
+      pos[o + 1] = a.y + _eD.y * len * f + _eS.y * rand(-1, 1) * j + _eS2.y * rand(-1, 1) * j;
+      pos[o + 2] = a.z + _eD.z * len * f + _eS.z * rand(-1, 1) * j + _eS2.z * rand(-1, 1) * j;
+    }
+    line.geometry.attributes.position.needsUpdate = true;
+  },
+  makeBolt(a, b, amp, segs) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((segs + 1) * 3), 3));
+    const mat = new THREE.LineBasicMaterial({ color: 0xffe25e, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false });
+    const line = new THREE.Line(geo, mat);
+    line.frustumCulled = false;
+    line.userData.bolt = { a: a.clone(), b: b.clone(), amp, segs };
+    Electric.refresh(line, a, b, amp, segs);
+    G.scene.add(line);
+    return line;
+  },
+  update(dt) {
+    this._reT -= dt;
+    const re = this._reT <= 0;
+    if (re) this._reT = 0.04;                      // 25 Hz re-jitter — living current
+    for (const e of G.entities) {
+      const v = e._streamVfx;
+      if (v && v.arcs && v.arcA && v.arcB) {
+        for (let i = 0; i < v.arcs.length; i++) {
+          const ln = v.arcs[i];
+          if (re || !ln.userData.init) { ln.userData.init = true; Electric.refresh(ln, v.arcA, v.arcB, i === 0 ? 0.3 : 0.52, 16); }
+          ln.material.opacity = 0.5 + Math.random() * 0.4;
+        }
+        if (Math.random() < dt * 8) {              // BRANCH SPARKS off the arc
+          const f = rand(0.25, 0.8);
+          _sp.x = v.arcA.x + (v.arcB.x - v.arcA.x) * f; _sp.y = v.arcA.y + (v.arcB.y - v.arcA.y) * f; _sp.z = v.arcA.z + (v.arcB.z - v.arcA.z) * f;
+          _sv.x = rand(-3.5, 3.5); _sv.y = rand(-2, 3); _sv.z = rand(-3.5, 3.5);
+          VFX.spark(_sp, _sv, rand(0.14, 0.3), { alpha: 0.9 });
+        }
+      }
+    }
+    for (const b of VFX.bolts) {
+      for (const ln of b.lines) {
+        const ud = ln.userData.bolt;
+        if (ud && (re || !ln.userData.init)) { ln.userData.init = true; Electric.refresh(ln, ud.a, ud.b, ud.amp, ud.segs); }
+      }
+    }
+  },
+};
+
+// ─── AIRFX: the air's indirect language — motes, mist, downwash, chips ──────
+// NO lines, NO lens, NO screen distortion anywhere. Soft dust motes, huge
+// faint mist sprites, real-geometry downwash rings, small tumbling chips.
+const AIRFX = {
+  _rings: [], _chips: [], _ringGeo: null, _chipGeo: null, _chipMat: null,
+  mote(p, v, life, size, opts = {}) {
+    VFX.smokePool.spawn({ p: { x: p.x, y: p.y, z: p.z }, v: { x: v.x, y: v.y, z: v.z }, life,
+      size, grow: size * 0.7, turb: 1.6, buoy: opts.buoy ?? 0.35, grav: 0,
+      alpha: opts.alpha ?? 0.24, color: opts.color || [0.88, 0.94, 0.98] });
+  },
+  moteSpiral(x, y, z, r, dir, dt) {
+    const n = G.isMobile ? 1 : 2;
+    for (let i = 0; i < n; i++) {
+      if (Math.random() > dt * 22) continue;
+      const a = rand(TAU), rr = r * rand(0.4, 0.95);
+      AIRFX.mote(
+        { x: x + Math.cos(a) * rr, y: y + rand(-0.5, 0.9), z: z + Math.sin(a) * rr },
+        { x: -Math.sin(a) * rand(2.6, 4.2) * dir, y: rand(0.8, 1.9), z: Math.cos(a) * rand(2.6, 4.2) * dir },
+        rand(0.7, 1.3), rand(0.1, 0.2), { alpha: 0.2 });
+    }
+  },
+  moteTrail(x, y, z, dir, dt) {
+    if (Math.random() > dt * 26) return;
+    AIRFX.mote(
+      { x: x + rand(-0.3, 0.3), y: y + rand(-0.3, 0.3), z: z + rand(-0.3, 0.3) },
+      { x: -dir.x * rand(1.2, 2.4) + rand(-0.8, 0.8), y: -dir.y * rand(1.2, 2.4) + rand(-0.4, 0.9), z: -dir.z * rand(1.2, 2.4) + rand(-0.8, 0.8) },
+      rand(0.5, 0.9), rand(0.09, 0.17), { alpha: 0.22 });
+  },
+  moteStream(mx, my, mz, tx, ty, tz, dt) {
+    if (Math.random() > dt * 26) return;
+    AIRFX.mote(
+      { x: mx + rand(-0.3, 0.3), y: my + rand(-0.3, 0.3), z: mz + rand(-0.3, 0.3) },
+      { x: (tx - mx) * 1.4, y: (ty - my) * 1.4, z: (tz - mz) * 1.4 },
+      rand(0.5, 0.9), rand(0.09, 0.17), { alpha: 0.22 });
+  },
+  mistLayer(x, y, z, scale, fire) {
+    VFX.smokePool.spawn({ p: { x, y, z }, v: { x: rand(-0.5, 0.5), y: rand(0.2, 0.7), z: rand(-0.5, 0.5) },
+      life: rand(0.9, 1.5), size: scale, grow: scale * 0.5, turb: 0.5, buoy: 0.5, grav: 0,
+      alpha: fire ? 0.1 : 0.14, color: fire ? [1, 0.62, 0.28] : [0.9, 0.94, 0.97] });
+  },
+  tornadoLayer(x, y, z, r, spin, fs, dt) {
+    // one rotating debris-column slice: motes riding the funnel wall
+    if (Math.random() < dt * 30) {
+      const nn = G.isMobile ? 1 : 2;
+      for (let i = 0; i < nn; i++) {
+        const a = rand(TAU), rr = r * rand(0.55, 0.95);
+        const vt = rand(3.8, 6.2) * spin * fs;
+        AIRFX.mote(
+          { x: x + Math.cos(a) * rr, y: y + rand(-0.25, 0.35), z: z + Math.sin(a) * rr },
+          { x: -Math.sin(a) * vt, y: rand(1.4, 2.6) * fs, z: Math.cos(a) * vt },
+          rand(0.7, 1.2), rand(0.1, 0.2), { alpha: 0.2 });
+      }
+    }
+  },
+  downwashRing(x, z, r, dt) {
+    if (!this._ringGeo) {
+      this._ringGeo = new THREE.RingGeometry(0.82, 1, 40);
+    }
+    if (this._rings.length < 14 && Math.random() < dt * 6) {
+      const m = new THREE.Mesh(this._ringGeo, new THREE.MeshBasicMaterial({ color: 0xe8f4fb, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }));
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(x + rand(-0.6, 0.6), 0.07, z + rand(-0.6, 0.6));
+      m.userData.t = 0; m.userData.r0 = Math.max(0.5, r * 0.3); m.userData.r1 = r * 1.5;
+      G.scene.add(m);
+      this._rings.push(m);
+    }
+  },
+  groundChip(x, z, spin) {
+    if (!this._chipGeo) {
+      this._chipGeo = new THREE.DodecahedronGeometry(0.09);
+      this._chipMat = new THREE.MeshStandardMaterial({ color: 0x9c8f76, roughness: 0.95 });
+    }
+    if (this._chips.length > 26) return;
+    const m = new THREE.Mesh(this._chipGeo, this._chipMat);
+    const a = rand(TAU), rr = rand(0.6, 2.2);
+    m.position.set(x + Math.cos(a) * rr, rand(0.15, 0.8), z + Math.sin(a) * rr);
+    G.scene.add(m);
+    this._chips.push({ mesh: m,
+      vel: new THREE.Vector3(-Math.sin(a) * rand(3, 6) * spin, rand(1.5, 3.4), Math.cos(a) * rand(3, 6) * spin),
+      av: new THREE.Vector3(rand(-9, 9), rand(-9, 9), rand(-9, 9)), t: 0 });
+  },
+  update(dt) {
+    for (let i = this._rings.length - 1; i >= 0; i--) {
+      const m = this._rings[i]; const u = m.userData;
+      u.t += dt; const f = u.t / 0.9;
+      if (f >= 1) { G.scene.remove(m); m.material.dispose(); this._rings.splice(i, 1); continue; }
+      const e = 1 - Math.pow(1 - f, 2.2);                       // easeOut — smooth spread, zero jitter
+      m.scale.setScalar(u.r0 + (u.r1 - u.r0) * e);
+      m.material.opacity = 0.3 * (1 - f);
+    }
+    for (let i = this._chips.length - 1; i >= 0; i--) {
+      const c = this._chips[i]; c.t += dt;
+      c.vel.y -= 18 * dt;
+      c.mesh.position.addScaledVector(c.vel, dt);
+      c.mesh.rotation.x += c.av.x * dt; c.mesh.rotation.z += c.av.z * dt;
+      if (c.mesh.position.y <= 0.06) { c.mesh.position.y = 0.06; c.vel.y *= -0.3; c.vel.x *= 0.7; c.vel.z *= 0.7; }
+      if (c.t > 2.4) { G.scene.remove(c.mesh); this._chips.splice(i, 1); }
+    }
+  },
+};
+
+// ─── TRAILS: pooled ribbon trails for projectiles + the blitz dash ──────────
+const Trails = {
+  _list: [], _geoN: 26,
+  _make(colorHex, width) {
+    const n = Trails._geoN;
+    const geo = new THREE.BufferGeometry();
+    const pos = new THREE.BufferAttribute(new Float32Array(n * 2 * 3), 3);
+    geo.setAttribute('position', pos);
+    const idx = [];
+    for (let i = 0; i < n - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    geo.setIndex(idx);
+    const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    G.scene.add(mesh);
+    return { mesh, pos, pts: [], width };
+  },
+  auto(fb) {
+    if (fb._trail) return;
+    let color = null; const width = fb.streak ? 0.1 : 0.14;
+    if (fb.isFireball && !fb.air && !fb.water) color = fb.streak ? 0xffb35c : 0xff8a2a;
+    else if (fb.water) color = 0x59b9ff;
+    if (color === null) return;
+    fb._trail = Trails._make(color, width);
+    Trails._list.push({ fb, ent: false, ...fb._trail });
+  },
+  detach(fb) {
+    const i = Trails._list.findIndex((t) => t.fb === fb);
+    if (i < 0) return;
+    const t = Trails._list[i];
+    G.scene.remove(t.mesh); t.mesh.geometry.dispose(); t.mesh.material.dispose();
+    Trails._list.splice(i, 1);
+    if (t.ent && fb._blzTrail) fb._blzTrail = null; else if (!t.ent && fb._trail) fb._trail = null;
+  },
+  update(dt) {
+    // lazily attach the BLITZ dash ribbon while an entity is mid-dash
+    for (const e of G.entities) {
+      if (e._blz && e.alive && !e._blzTrail) {
+        e._blzTrail = Trails._make(0xffe25e, 0.2);
+        Trails._list.push({ fb: e, ent: true, ...e._blzTrail });
+      }
+    }
+    const cam = G.camera;
+    for (let i = Trails._list.length - 1; i >= 0; i--) {
+      const t = Trails._list[i];
+      const alive = t.ent ? (t.fb._blz && t.fb.alive) : (VFX.projectiles && VFX.projectiles.includes(t.fb));
+      if (!alive) { Trails.detach(t.fb); continue; }
+      const p = t.fb.pos;
+      if (t.pts.length === 0) for (let k = 0; k < Trails._geoN; k++) t.pts.push({ x: p.x, y: p.y, z: p.z });
+      t.pts.unshift({ x: p.x, y: p.y, z: p.z });
+      if (t.pts.length > Trails._geoN) t.pts.pop();
+      _tA.subVectors(cam ? cam.position : _tC.set(p.x, p.y + 4, p.z), p).normalize();
+      _tB.crossVectors(_tA, _tC.set(0, 1, 0));
+      if (_tB.lengthSq() < 1e-6) _tB.set(1, 0, 0); else _tB.normalize();
+      const arr = t.pos.array;
+      for (let k = 0; k < Trails._geoN; k++) {
+        const q = t.pts[Math.min(k, t.pts.length - 1)];
+        const w = t.width * (1 - k / Trails._geoN);              // tapering ribbon
+        const o = k * 6;
+        arr[o] = q.x + _tB.x * w; arr[o + 1] = q.y + _tB.y * w; arr[o + 2] = q.z + _tB.z * w;
+        arr[o + 3] = q.x - _tB.x * w; arr[o + 4] = q.y - _tB.y * w; arr[o + 5] = q.z - _tB.z * w;
+      }
+      t.pos.needsUpdate = true;
+    }
+  },
+};
+
+// ─── FRACTURE: buildings shed pre-fractured chunks as rigid bodies ──────────
+// Called from TRIGGER EVENTS (earthquake channel, rock quad slam, lightning
+// strike). Chunks spawn on the face nearest the blast, fly with real gravity,
+// bounce, tumble, sleep, then sink away. Hard pool cap keeps the frame safe.
+const Fracture = {
+  list: [], MAX: 130, _geo: null, _mats: null,
+  _palette() {
+    if (!this._mats) {
+      this._mats = [0x8d8578, 0x9a9184, 0x6f6a60, 0xb0a794, 0x7c7468].map((c) =>
+        new THREE.MeshStandardMaterial({ color: c, roughness: 0.94, metalness: 0.02 }));
+    }
+    return this._mats;
+  },
+  blast(x, z, power = 1) {
+    const obs = (G.world && G.world.obstacles) || [];
+    let hit = null; let best = Infinity;
+    for (const o of obs) {
+      if (!o.box || (o.h || 0) < 2) continue;                    // buildings only (tall boxes)
+      const d = Math.max(0, Math.hypot(o.x - x, o.z - z) - (o.r || 1));
+      if (d < 3 + power * 5 && d < best) { best = d; hit = o; }
+    }
+    if (!hit || this.list.length >= this.MAX) return;
+    const mats = this._palette();
+    if (!this._geo) this._geo = new THREE.BoxGeometry(1, 1, 1);
+    const n = Math.floor(Math.min(this.MAX - this.list.length, Math.round(5 + power * 7) * (G.isMobile ? 0.6 : 1)));
+    for (let i = 0; i < n; i++) {
+      const s = rand(0.22, 0.62) * (0.8 + power * 0.3);
+      const m = new THREE.Mesh(this._geo, mats[(Math.random() * mats.length) | 0]);
+      m.scale.set(s, s * rand(0.7, 1.25), s);
+      // FRACTURE POINT: the face nearest the blast, stacked up the wall height
+      const ang = Math.atan2(x - hit.x, z - hit.z) + rand(-0.7, 0.7);
+      const px = hit.x + Math.cos(ang) * (hit.hw || hit.r || 1) * rand(0.85, 1.05);
+      const pz = hit.z + Math.sin(ang) * (hit.hd || hit.r || 1) * rand(0.85, 1.05);
+      const py = rand(0.4, Math.min(hit.h || 3, 3.4));
+      m.position.set(px, py, pz);
+      m.rotation.set(rand(TAU), rand(TAU), rand(TAU));
+      G.scene.add(m);
+      const a2 = Math.atan2(px - x, pz - z);
+      const push = rand(3.5, 6.5) * (0.7 + power * 0.4);
+      Fracture.list.push({ mesh: m, half: s * 0.5,
+        vel: new THREE.Vector3(Math.sin(a2) * push, rand(2.5, 5.5), Math.cos(a2) * push),
+        av: new THREE.Vector3(rand(-7, 7), rand(-7, 7), rand(-7, 7)),
+        t: 0, life: rand(5.5, 8) });
+    }
+  },
+  update(dt) {
+    for (let i = Fracture.list.length - 1; i >= 0; i--) {
+      const d = Fracture.list[i];
+      d.t += dt;
+      if (d.t > d.life) {                                        // rested → sink away
+        d.mesh.position.y -= dt * 0.5;
+        if (d.t > d.life + 1.4) { G.scene.remove(d.mesh); Fracture.list.splice(i, 1); }
+        continue;
+      }
+      // RIGID BODY: gravity + ground bounce with tumble scrub, then sleep
+      d.vel.y -= 22 * dt;
+      d.mesh.position.addScaledVector(d.vel, dt);
+      d.mesh.rotation.x += d.av.x * dt; d.mesh.rotation.y += d.av.y * dt; d.mesh.rotation.z += d.av.z * dt;
+      if (d.mesh.position.y <= d.half) {
+        d.mesh.position.y = d.half;
+        if (Math.abs(d.vel.y) > 1.6) { d.vel.y *= -0.36; d.vel.x *= 0.7; d.vel.z *= 0.7; d.av.multiplyScalar(0.55); }
+        else { d.vel.set(0, 0, 0); d.av.multiplyScalar(Math.max(0, 1 - 4 * dt)); }
+      }
+    }
+  },
+};
+
+// ─── ICEFIELDS: the spike trail leaves PERSISTENT ground spikes ─────────────
+// A cluster of jagged ice cones stands where the trail burst, deals contact
+// damage in ONE consolidated update per second while it stands, then melts.
+const IceFields = {
+  list: [], _geo: null, _mat: null,
+  _boot() {
+    if (!this._geo) {
+      this._geo = new THREE.ConeGeometry(0.16, 1, 6);
+      this._mat = new THREE.MeshStandardMaterial({ color: 0xcfeef7, roughness: 0.22, metalness: 0.05,
+        transparent: true, opacity: 0.92, emissive: 0x9fdcff, emissiveIntensity: 0.22 });
+    }
+  },
+  spawn(owner, x, z, visualOnly) {
+    this._boot();
+    const grp = new THREE.Group();
+    const n = G.isMobile ? 8 : 13;
+    for (let i = 0; i < n; i++) {
+      const h = rand(0.7, 1.9);
+      const m = new THREE.Mesh(this._geo, this._mat);
+      m.scale.set(rand(0.7, 1.3), h, rand(0.7, 1.3));
+      m.position.set(x + rand(-1.15, 1.15), h / 2, z + rand(-1.15, 1.15));
+      m.rotation.set(rand(-0.3, 0.3), rand(TAU), rand(-0.3, 0.3));
+      grp.add(m);
+    }
+    G.scene.add(grp);
+    IceFields.list.push({ grp, owner, x, z, t: 0, life: 9, acc: 0, visualOnly });
+  },
+  update(dt) {
+    for (let i = IceFields.list.length - 1; i >= 0; i--) {
+      const f = IceFields.list[i];
+      f.t += dt;
+      if (f.t > f.life) {
+        const f2 = (f.t - f.life) / 1.2;                          // melt with an ease
+        f.grp.scale.set(1 - f2 * 0.4, Math.max(0.01, 1 - f2), 1 - f2 * 0.4);
+        if (f2 >= 1) { G.scene.remove(f.grp); IceFields.list.splice(i, 1); }
+        continue;
+      }
+      if (f.visualOnly) continue;
+      // CONSOLIDATED contact damage: ONE update per second while they stand
+      f.acc += dt;
+      if (f.acc >= 1) {
+        f.acc = 0;
+        for (const e of G.entities) {
+          if (!e.alive || e.state === 'ko' || e === f.owner) continue;
+          if (f.owner && f.owner.team >= 0 && e.team === f.owner.team) continue;
+          if (Math.hypot(e.pos.x - f.x, e.pos.z - f.z) <= 1.7 && e.pos.y < 1.6) {
+            Game.dealDamage(f.owner, e, 5, 'icespikefield', { x: f.x, y: 0.6, z: f.z });
+          }
+        }
+      }
+    }
+  },
+};
+
+// ─── FLIGHT: Fire + Air only, H key, strictly camera-relative ───────────────
+// W/S fly along the FULL camera orientation (look up → climb), A/D strafe,
+// Space climbs, C/Ctrl descends. The body rotates to face the flight vector
+// and TILTS into it with critically damped smoothing (zero jitter). Fire trails
+// flame from BOTH palms; Air rides a swirling mote helix. 10 Chi/s via the
+// consolidated 1 Hz tick — exactly 50 s of continuous flight from full Chi.
+const FLY_ELEMS = new Set(['fire', 'air']);
+const Flight = {
+  active(e) { return !!e._flying; },
+  toggle(e) {
+    if (!e || !e.local) return;
+    if (e._flying) { Flight.stop(e, 'land'); return; }
+    if (!FLY_ELEMS.has(e.elem)) { UI.toast('Flight answers only to Fire and Air', 1500); return; }
+    if (!e.alive || e._duelLock() || e._lockedState() || e.state === 'bubbled' || e.state === 'levitate' || e.state === 'inferno' || e._eqT > 0) return;
+    if (e.chi < 1) { UI.toast('Not enough Chi to take off', 1200); UI.flashChi(); return; }
+    e._flying = true;
+    e.grounded = false;
+    if (e.state !== 'jump') e.setState('jump');
+    Net.sendAbility({ kind: 'flyon' });
+    UI.toast(e.elem === 'fire' ? 'FLIGHT — the flames carry you (10 Chi/s)' : 'FLIGHT — the wind carries you (10 Chi/s)', 1800);
+  },
+  stop(e, why) {
+    if (!e || !e._flying) return;
+    e._flying = false;
+    if (e.char && e.char.model) { e.char.model.rotation.x = 0; e.char.model.rotation.z = 0; }
+    if (Net.session) Net.sendAbility({ kind: 'flyoff' });
+    if (why === 'chi' && e.local) UI.toast('Out of Chi — flight ends', 1300);
+  },
+  setRemote(e, on) {
+    if (!e) return;
+    e._flying = !!on;
+    if (!on && e.char && e.char.model) { e.char.model.rotation.x = 0; e.char.model.rotation.z = 0; }
+  },
+  integrate(e, dt) {
+    // flight physics: no gravity, arena containment, altitude ceiling
+    const r = Math.hypot(e.pos.x, e.pos.z);
+    if (r > CFG.ARENA_R - 1.6) {
+      const s = (CFG.ARENA_R - 1.6) / r;
+      e.pos.x *= s; e.pos.z *= s;
+      e.vel.x *= 0.4; e.vel.z *= 0.4;
+    }
+    if (e.pos.y > CFG.FLY_MAX_H) { e.pos.y = CFG.FLY_MAX_H; e.vel.y = Math.min(0, e.vel.y); }
+  },
+  drive(e, dt, camF, camR, mv) {
+    // STRICTLY CAMERA-RELATIVE thrust: forward/back ride the camera's full 3D
+    // orientation, strafe stays horizontal, Space/C own the vertical axis
+    const aim = CamCtl.aimDir3(_fv1);
+    const f = _fv2.set(aim.x, aim.y, aim.z).normalize();
+    if (Math.abs(f.y) > 0.86) f.y = f.y > 0 ? 0.86 : -0.86;       // controllable near the zenith
+    const r = _fv3.set(-f.z, 0, f.x).normalize();
+    const wish = _fv4.set(0, 0, 0).addScaledVector(f, -mv.z).addScaledVector(r, mv.x);
+    if (Input.keys.Space) wish.y += 1;
+    if (Input.keys.KeyC || Input.keys.ControlLeft) wish.y -= 1;
+    if (wish.lengthSq() > 0) wish.normalize();
+    const k = 1 - Math.pow(CFG.FLY_ACCEL, dt);                    // same exp-smoothing family as ground movement
+    e.vel.x = lerp(e.vel.x, wish.x * CFG.FLY_SPEED, k);
+    e.vel.y = lerp(e.vel.y, wish.y * CFG.FLY_SPEED * 0.72, k);
+    e.vel.z = lerp(e.vel.z, wish.z * CFG.FLY_SPEED, k);
+    e.grounded = false;
+    e.moveSpeed = Math.hypot(e.vel.x, e.vel.z);
+    // the model FACES the flight vector and TILTS into it — critically damped
+    if (e.moveSpeed > 1.2 || Math.abs(e.vel.y) > 1.2) {
+      e.yaw = angleLerp(e.yaw, Math.atan2(e.vel.x, e.vel.z), 1 - Math.pow(0.0004, dt));
+    }
+    const m = e.char.model;
+    const fwd = _fv5.set(Math.sin(e.yaw), 0, Math.cos(e.yaw));
+    const horiz = e.vel.x * fwd.x + e.vel.z * fwd.z;
+    const pitchT = e.moveSpeed > 1.5 ? clamp(Math.atan2(-e.vel.y * 0.7, Math.max(1.5, Math.abs(horiz))), -0.85, 0.85) : 0;
+    const rollT = clamp(-(e.vel.x * fwd.z - e.vel.z * fwd.x) * 0.06, -0.6, 0.6);
+    m.rotation.x += (pitchT - m.rotation.x) * Math.min(1, dt * 7);
+    m.rotation.z += (rollT - m.rotation.z) * Math.min(1, dt * 7);
+    if (e.state !== 'jump') e.setState('jump');
+    // drain: 10 Chi/s in the CONSOLIDATED 1 Hz tick — 500 Chi = 50 s of flight
+    e.drainChi(CFG.FLY_DRAIN * dt);
+    if (e._chiDrained || e.chi <= 0) { e._chiDrained = false; Flight.stop(e, 'chi'); return; }
+    if (e.pos.y <= CFG.FLY_MIN_H && e.vel.y <= 0 && !Input.keys.Space) { Flight.stop(e, 'land'); return; }
+    Flight.vfx(e, dt);
+  },
+  vfx(e, dt) {
+    if (e.elem === 'fire') {
+      // FLAME PALMS: directional thrust jets from BOTH palms, pointing back
+      // along the flight vector — weight and direction everyone can read
+      for (const hand of ['leftHand', 'rightHand']) {
+        e.handWorld(hand, _fv6);
+        _fv7.set(-e.vel.x, -e.vel.y - 0.6, -e.vel.z);
+        const l = _fv7.length() || 1; _fv7.multiplyScalar(1 / l);
+        const n = Math.ceil(dt * (G.isMobile ? 26 : 44));
+        for (let i = 0; i < n; i++) {
+          _sp.x = _fv6.x + rand(-0.08, 0.08); _sp.y = _fv6.y + rand(-0.08, 0.08); _sp.z = _fv6.z + rand(-0.08, 0.08);
+          _sv.x = _fv7.x * rand(3.5, 6.5) + rand(-0.7, 0.7);
+          _sv.y = _fv7.y * rand(3.5, 6.5) + rand(-0.7, 0.7);
+          _sv.z = _fv7.z * rand(3.5, 6.5) + rand(-0.7, 0.7);
+          VFX.fire(_sp, _sv, rand(0.3, 0.55), rand(0.4, 0.7), { turb: 1.8 });
+        }
+      }
+    } else if (e.elem === 'air') {
+      // WIND HELIX: swirling currents orbit the body while flying (motes —
+      // indirect readability, no lines, no warp)
+      const n = Math.ceil(dt * (G.isMobile ? 16 : 30));
+      for (let i = 0; i < n; i++) {
+        const a = rand(TAU) + G.time * 4;
+        const rr = rand(0.5, 0.95);
+        _sp.x = e.pos.x + Math.cos(a) * rr; _sp.y = e.pos.y + rand(0.2, 1.7); _sp.z = e.pos.z + Math.sin(a) * rr;
+        _sv.x = -Math.sin(a) * rand(3, 5); _sv.y = rand(-1.4, 1.4) - e.vel.y * 0.3; _sv.z = Math.cos(a) * rand(3, 5);
+        AIRFX.mote(_sp, _sv, rand(0.5, 0.9), rand(0.09, 0.16), { alpha: 0.22 });
+      }
+    }
+  },
+  update(dt) {
+    for (const e of G.entities) {
+      if (!e.alive) { if (e._flying) Flight.stop(e, 'land'); continue; }
+      if (!e._flying) continue;
+      // hard cancels: duels, grabs, channels — flight never coexists with locks
+      if (e._duelLock() || e.state === 'bubbled' || e.state === 'levitate' || e.state === 'inferno' || e._lockedState()) {
+        Flight.stop(e, 'land'); continue;
+      }
+      if (!e.local) Flight.vfx(e, dt);    // remote replicas: visuals ride their synced position
+    }
+  },
+};
+
 
 // KINESIS — the six disciplines. `tag` is what the VOICE says on selection
 // ("Pyrokinesis — the ability to manipulate fire"); `hue` drives the HUD.
@@ -1397,15 +1973,15 @@ const MOVE_INFO = {
     { k: 'cyclone', clip: 'kick', dmg: () => CFG.CYC_DMG, cd: () => CFG.CYC_CD, chi: () => CFG.CYC_COST,
       name: 'CYCLONE SPIN KICK', desc: 'You spin and a travelling cyclone tears off your kicking foot, blasting through whatever it meets.' },
     { k: 'tornado', clip: 'powerup', dmg: () => 4, cd: () => CFG.TO_CD, chi: () => CFG.TO_COST,
-      name: 'TORNADO', desc: 'A roaring funnel plants itself at your aim point, dragging in attacks and people alike. Anyone inside is battered until it dies.' },
+      name: 'TORNADO', desc: 'A roaring funnel plants itself at your aim point — a rotating debris column, ground downwash rings and soft mist layers define its volume. Anyone inside is battered until it dies.' },
     { k: 'bubble', clip: 'choke', dmg: () => 1, cd: () => CFG.BUB_CD, chi: () => 15,
       name: 'AIR BUBBLE', desc: 'A bubble of controlled wind snaps around the aimed opponent and LIFTS them — spin them, drain them, then throw. Hold to charge the fling.' },
     { k: 'airshield', clip: 'cast', dmg: () => 0, cd: () => CFG.ASH_CD, chi: () => CFG.ASH_COST,
       name: 'AIR BUBBLE SHIELD', desc: 'The vortex sphere wraps around YOU — a 60 HP bubble that soaks everything until it pops. Tap E again to pop it early.' },
     { k: 'levitate', clip: 'float', dmg: () => 5, cd: () => CFG.LV_CD, chi: () => CFG.LV_COST,
-      name: 'WINDRIDE', desc: 'The air lifts you high, then you siphon the breath out of everyone below — visible warp streams pull from each victim while you hover.' },
+      name: 'WINDRIDE', desc: 'The air lifts you high, then you siphon the breath out of everyone below — spiraling dust motes pull from each victim while you hover.' },
     { k: 'stream', clip: 'stream_upper', dmg: () => 10, cd: () => CFG.STREAM_CD, chi: () => 5,
-      name: 'AIR STREAM', desc: 'A continuous torrent of wind from your raised palm — invisible air, fine wind lines and carried leaves. Collides with other streams.' },
+      name: 'AIR STREAM', desc: 'A continuous torrent of wind from your raised palm — invisible air read through spiraling dust motes and carried debris. Collides with other streams.' },
   ],
   electricity: [
     { k: 'lightning', clip: 'lightning', dmg: () => CFG.LT_DMG, cd: () => CFG.LT_CD, chi: () => CFG.LT_COST,
@@ -1431,7 +2007,7 @@ const MOVE_INFO = {
     { k: 'impalement', clip: 'rockslam', dmg: () => CFG.IMP_DMG, cd: () => CFG.IMP_CD, chi: () => CFG.IMP_COST,
       name: 'ICE IMPALEMENT', desc: 'One on one: a massive ice spike JUTS OUT OF THE GROUND at a 45° angle and impales the target\'s back — the body slumps over the shaft for three seconds, then slides off and the spike shatters.' },
     { k: 'stream', clip: 'stream_upper', dmg: () => 10, cd: () => CFG.STREAM_CD, chi: () => 5,
-      name: 'ICE STREAM', desc: 'A continuous jet of freezing mist from your raised palm. Five seconds of unbroken contact ENCASES the victim in ice for three seconds — and after it shatters, the next five seconds freeze them again.' },
+      name: 'ICE STREAM', desc: 'A continuous jet of freezing mist from your raised palm. Three seconds of unbroken contact ENCASES the victim in ice for three seconds — and after it shatters, the next three seconds freeze them again.' },
     { k: 'airshield', clip: 'cast', dmg: () => 0, cd: () => CFG.ASH_CD, chi: () => CFG.ASH_COST,
       name: 'ICE BUBBLE', desc: 'A hexagonal dome of frost wraps around you and soaks damage — icy cells glaze over the whole sphere. It holds until its HP breaks or you tap E again to release it.' },
   ],
@@ -1826,11 +2402,25 @@ class LocalSession extends BaseSession {
   destroy() { clearInterval(this._iv); this.bc.close(); }
 }
 
-// ── CLOUD GAME SERVER (Render) ──────────────────────────────────────────────
+// ── CLOUD GAME SERVER (Railway) ─────────────────────────────────────────────
 // Every multiplayer room and every public server lives on THIS fixed
 // deployment. The address never depends on where the page is served from.
-const PS_ORIGIN = 'https://elemental-nyg3.onrender.com';
-const PS_WS = 'wss://elemental-nyg3.onrender.com/mqtt';
+// RENDER → RAILWAY MIGRATION: https://elemental-nyg3.onrender.com is RETIRED.
+// The game now dials the Railway deployment below. To repoint later without
+// editing this file: append ?srv=<origin> to the URL, or run
+//   localStorage.setItem('elemental.server', '<origin>')
+// once in the browser console (an empty string clears the override).
+const PS_ORIGIN = (() => {
+  const RAILWAY = 'https://elemental-production-e20c42d3.up.railway.app';
+  try {
+    const qs = new URLSearchParams(location.search).get('srv');
+    if (qs) return new URL(qs, location.origin).origin;
+    const ls = localStorage.getItem('elemental.server');
+    if (ls) return ls.replace(/\/+$/, '');
+  } catch (e) {}
+  return RAILWAY;
+})();
+const PS_WS = PS_ORIGIN.replace(/^http/, 'ws') + '/mqtt';
 
 // WAKE THE CLOUD SERVER: the Render free tier spins down after ~15 idle minutes
 // and WebSocket dials FAIL (or hang forever) while it is spinning up. A plain
@@ -3255,7 +3845,7 @@ function initRenderer(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
+  renderer.toneMappingExposure = 1.06;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   // render at the real canvas size — the old build never called setSize and drew at
@@ -3277,7 +3867,7 @@ function applyQuality(quality) {
     if (G.sun) { G.sun.shadow.mapSize.set(1536, 1536); G.sun.shadow.map && G.sun.shadow.map.dispose && G.sun.shadow.map.dispose(); G.sun.shadow.map = null; }
     G.bloomPass && (G.bloomPass.enabled = true);
   } else {
-    G.renderer.setPixelRatio(Math.min(dpr, G.isMobile ? 1.5 : 2));
+    G.renderer.setPixelRatio(Math.min(dpr, G.isMobile ? 1.5 : 1.75) * (typeof Perf !== 'undefined' ? Perf._scale : 1));   // capped + dynamic
     if (G.sun) { G.sun.shadow.mapSize.set(2048, 2048); G.sun.shadow.map && G.sun.shadow.map.dispose && G.sun.shadow.map.dispose(); G.sun.shadow.map = null; }
     G.bloomPass && (G.bloomPass.enabled = true);
   }
@@ -3307,7 +3897,7 @@ function buildScene(canvas) {
   scene.add(sun.target);
   G.sun = sun;
 
-  const hemi = new THREE.HemisphereLight(0xbcd4ee, 0x8a7355, 0.85);
+  const hemi = new THREE.HemisphereLight(0xbcd4ee, 0x8a7355, 0.95);
   scene.add(hemi);
 
   const sky = makeSky(scene);
@@ -3326,6 +3916,7 @@ function buildScene(canvas) {
   envScene.add(envGround);
   const envRT = pmrem.fromScene(envScene, 0.04);
   scene.environment = envRT.texture;
+  scene.environmentIntensity = 0.85;                 // r163+: PBR reflections without washing the sun out
   pmrem.dispose();
 
   // composer — multisampled so the post-processing chain keeps clean edges
@@ -3339,7 +3930,7 @@ function buildScene(canvas) {
   const warpPass = new ShaderPass(WARP_SHADER);
   composer.insertPass(warpPass, 1);                  // right after the scene render, before bloom
   G.warpPass = warpPass;
-  const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.55, 0.86);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.6, 0.82);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   G.composer = composer;
@@ -4219,6 +4810,7 @@ const VFX = {
     }
     G.scene.add(fb.mesh);
     this.projectiles.push(fb);
+    Trails.auto(fb);                                 // pooled ribbon trail (fire / water / lance)
     SFX.whoosh(origin, fb.streak ? 1.3 : air ? 0.55 : 0.9);
     return fb;
   },
@@ -4264,14 +4856,13 @@ const VFX = {
       } else if (fb.air) {
         // AIR trail: PURE WARPED SPACE. The gust is a transparent STREAK field —
         // a ripple running along the blade path; the cyclone is a RING + small
-        // vortex around the ring. Nothing is drawn.
+        // INDIRECT READABILITY (v4.0): spiraling motes + ground chips carry the
+        // cyclone — NO warp ring, NO streak lens, NO screen bending
         if (fb.cyc) {
-          this.warpRing(fb.pos.x, fb.pos.y, fb.pos.z, 2.0, 0.3, G.time * 4.5 * (fb.spin || 1));
-          this.warpVortex(fb.pos.x, fb.pos.y, fb.pos.z, 1.1, 0.18, G.time * 3.0 * (fb.spin || 1));
+          AIRFX.moteSpiral(fb.pos.x, fb.pos.y, fb.pos.z, 1.6, fb.spin || 1, dt);
+          AIRFX.groundChip(fb.pos.x, fb.pos.z, fb.spin || 1);
         } else {
-          _wpv3.copy(fb.dir);
-          this.warpStreak(fb.pos.x - fb.dir.x * 1.0, fb.pos.y - fb.dir.y * 1.0, fb.pos.z - fb.dir.z * 1.0,
-            2.3, 0.7, G.time * 3.0, _wpv3);
+          AIRFX.moteTrail(fb.pos.x, fb.pos.y, fb.pos.z, fb.dir, dt);
         }
         // leaves RIDE the attack — spawned on the blade/ring with velocity
         // locked to it: gust leaves stream alongside the blade at near its
@@ -4378,9 +4969,10 @@ const VFX = {
 
   // ------- AIR impacts: a swirl of wind lines + scattered leaves — never fire -------
   gustBurst(p, power = 1) {
-    // the burst: a transient RING field swelling outward and fading, plus
-    // leaves and dust debris flung outward — the warp stays subtle
-    this.warpPulse(p.x, Math.max(0.9, p.y), p.z, 0.35, 2.4 * power, 0.28 * Math.min(1.4, power), 0.42);
+    // the burst (v4.0): mist + motes + debris flung outward — pure indirect
+    // readability, never a screen warp (lens refraction removed from air entirely)
+    AIRFX.mistLayer(p.x, Math.max(0.9, p.y), p.z, 1.6 + 1.2 * Math.min(1.4, power), false);
+    AIRFX.downwashRing(p.x, p.z, 2.2 * power, 1);
     for (let i = 0; i < Math.floor(3 * power); i++) {
       const a = rand(TAU), sp = rand(1.6, 4.2) * power;
       _sv.x = Math.cos(a) * sp; _sv.y = rand(1, 3); _sv.z = Math.sin(a) * sp;
@@ -4539,28 +5131,32 @@ const VFX = {
     for (let i = this.tornadoes.length - 1; i >= 0; i--) {
       const t = this.tornadoes[i];
       t.t -= dt;
-      // THE BODY: warped space going around — three stacked vortex fields sized
-      // to the funnel (narrow low, wide high), centres swaying with the same
-      // slow travelling wave the old mesh used to bend with
+      // THE BODY (v4.0 REDESIGN): NO warped space, NO lens, NO screen distortion —
+      // strictly prohibited. The funnel's volume is defined INDIRECTLY by what
+      // the wind carries:
+      //   · a rotating DEBRIS COLUMN — spiraling dust motes + ground chips
+      //     riding a real funnel profile (tight at the dirt, wide at the top)
+      //   · GROUND DOWNWASH RINGS — soft real-geometry rings spreading outward
+      //     where the column meets the dirt
+      //   · SOFT MIST LAYERS — huge, faint, slow vapor sprites stacked along the
+      //     funnel, giving the eye volume without bending a single pixel
       const bt = G.time * 0.9 + t.bendPhase;
       const fs = (t.fire ? 1.35 : 1) * (G.isMobile ? 0.85 : 1);
-      // the funnel SHAPE lives in the layer stack: five vortex fields whose
-      // radii follow a real funnel profile (tight at the dirt, wide at the top,
-      // each swaying a little more than the one below) — the bent light traces
-      // a tornado, not a generic warp blob
       const layers = [
-        { y: 0.7, r: 1.05, s: 0.13, dy: 0.06 },
-        { y: 1.6, r: 1.50, s: 0.17, dy: 0.13 },
-        { y: 2.5, r: 2.05, s: 0.19, dy: 0.20 },
-        { y: 3.4, r: 2.65, s: 0.16, dy: 0.28 },
-        { y: 4.4, r: 3.30, s: 0.12, dy: 0.36 },
+        { y: 0.7, r: 1.05, dy: 0.06 },
+        { y: 1.6, r: 1.50, dy: 0.13 },
+        { y: 2.5, r: 2.05, dy: 0.20 },
+        { y: 3.4, r: 2.65, dy: 0.28 },
+        { y: 4.4, r: 3.30, dy: 0.36 },
       ];
       for (let li = 0; li < layers.length; li++) {
         const L = layers[li];
         const bx = Math.sin(bt + li * 0.62) * L.dy;
         const bz = Math.cos(bt * 0.83 + li * 0.55) * L.dy * 0.8;
-        this.warpVortex(t.x + bx, L.y, t.z + bz, L.r, L.s * fs, G.time * 3.3 * t.spin + t.bendPhase + li * 1.3);
+        AIRFX.tornadoLayer(t.x + bx, L.y, t.z + bz, L.r, t.spin, fs, dt);
       }
+      AIRFX.downwashRing(t.x, t.z, 3.4 * fs, dt);            // ground downwash
+      if (Math.random() < dt * 2.2) AIRFX.mistLayer(t.x + rand(-1.4, 1.4) * fs, rand(0.8, 4.2), t.z + rand(-1.4, 1.4) * fs, rand(2.6, 4.6) * fs, t.fire);
       // inferno flames touching the funnel ignite it — FIRE TORNADO (latched)
       if (!t.fire) {
         for (const e of G.entities) {
@@ -4613,18 +5209,17 @@ const VFX = {
         }
         if (Math.random() < dt * 4) SFX.fireballCast({ x: t.x, y: 1.5, z: t.z });
       }
-      // DEBRIS: leaves RIDE the vortex — placed on the funnel wall with
-      // tangential-dominant velocity so they visibly GO AROUND with the spin,
-      // rising as they circle; dust churns where the funnel meets the ground
-      if (Math.random() < dt * 15) {
-        for (let k = 0; k < (G.isMobile ? 1 : 2); k++) {
-          const a = rand(TAU), r = rand(0.8, 2.5);
-          _sp.x = t.x + Math.cos(a) * r; _sp.y = rand(0.2, 3.6); _sp.z = t.z + Math.sin(a) * r;
-          const vt = rand(4.5, 7) * t.spin, vr = rand(0.3, 0.8);
-          _sv.x = -Math.sin(a) * vt - Math.cos(a) * vr; _sv.y = rand(1.6, 3.2); _sv.z = Math.cos(a) * vt - Math.sin(a) * vr;
-          this.leaf(_sp, _sv, rand(1.6, 2.6), rand(0.75, 1.0));
-        }
+      // DEBRIS (sparse): a few leaves and small ground chips RIDE the vortex —
+      // tangential-dominant velocity so they visibly GO AROUND — while the dense
+      // look now comes from the spiraling dust motes the layers emit
+      if (Math.random() < dt * 4) {
+        const a = rand(TAU), r = rand(0.8, 2.5);
+        _sp.x = t.x + Math.cos(a) * r; _sp.y = rand(0.2, 3.6); _sp.z = t.z + Math.sin(a) * r;
+        const vt = rand(4.5, 7) * t.spin, vr = rand(0.3, 0.8);
+        _sv.x = -Math.sin(a) * vt - Math.cos(a) * vr; _sv.y = rand(1.6, 3.2); _sv.z = Math.cos(a) * vt - Math.sin(a) * vr;
+        this.leaf(_sp, _sv, rand(1.6, 2.6), rand(0.75, 1.0));
       }
+      if (Math.random() < dt * 3) AIRFX.groundChip(t.x, t.z, t.spin);
       const nd = G.isMobile ? 1 : 2;
       for (let k = 0; k < nd; k++) {
         const a = rand(TAU), r = rand(0.7, 2.4);
@@ -4864,27 +5459,24 @@ const VFX = {
         }
         this.shellDentTick(b, dt);
         if (b.elem === 'air') {
-          // v2.12 pocket: a soft lens + three circulating vortexes + a rim
-          // shear — the air churns in several directions at once
-          this.warpLens(cx, cy, cz, b.r * 1.18, 0.13);
+          // v4.0 pocket: circulating dust motes define the churn — NO lens, NO
+          // vortex warp, NO screen distortion (indirect readability only)
           const ca = G.time * 2.4;
           for (let ci = 0; ci < 3; ci++) {
             const a = ca + (ci / 3) * TAU;
-            this.warpVortex(cx + Math.cos(a) * b.r * 0.52, cy + Math.sin(a * 1.7) * b.r * 0.42, cz + Math.sin(a) * b.r * 0.52,
-              b.r * 0.62, 0.14, G.time * (2.2 + ci * 0.9) + ci * 2.1);
+            AIRFX.moteSpiral(cx + Math.cos(a) * b.r * 0.52, cy + Math.sin(a * 1.7) * b.r * 0.42, cz + Math.sin(a) * b.r * 0.52,
+              b.r * 0.62, 1, dt);
           }
-          this.warpRing(cx, cy, cz, b.r * 1.05, 0.16, G.time * 2.8);
-          // a hit caves the POCKET in at the spot too — an inward suction ring
-          // forms where the dome was struck and fades as it reforms
+          AIRFX.downwashRing(cx, cz, b.r * 1.05, dt);
           if (b.dent && b.dent.amt > 0) {
-            this.warpVortex(cx + b.dent.dir.x * b.r * 0.8, cy + b.dent.dir.y * b.r * 0.8, cz + b.dent.dir.z * b.r * 0.8,
-              b.r * 0.7, 0.2 * b.dent.amt, G.time * 6);
+            AIRFX.moteSpiral(cx + b.dent.dir.x * b.r * 0.8, cy + b.dent.dir.y * b.r * 0.8, cz + b.dent.dir.z * b.r * 0.8,
+              b.r * 0.7, -1, dt);
           }
           if (Math.random() < dt * 3.5) {
             const a = rand(TAU), rr = b.r * rand(0.35, 0.75);
             _sp.x = cx + Math.cos(a) * rr; _sp.y = cy + rand(-0.5, 0.6) * b.r; _sp.z = cz + Math.sin(a) * rr;
             _sv.x = -Math.sin(a) * 2.2; _sv.y = rand(-0.2, 0.5); _sv.z = Math.cos(a) * 2.2;
-            this.leaf(_sp, _sv, rand(1.2, 1.8), rand(0.5, 0.65));
+            AIRFX.mote(_sp, _sv, rand(0.8, 1.4), rand(0.1, 0.18), { alpha: 0.2 });
           }
         } else if (b.elem === 'fire') {
           // COMPACT fire bubble: the glowing skin flickers and flames HUG it
@@ -5139,7 +5731,7 @@ const VFX = {
         _sv.z = violent ? (p.z - cz) * rand(2, 3.6) : rand(-0.5, 0.5);
         this.wind(_sp, _sv, rand(0.12, 0.3), rand(0.2, 0.4), { color: [1, 0.92, 0.4], alpha: violent ? 0.95 : 0.6 });
       }
-      if (violent) { this.warpPulse(cx, cy, cz, b.r * 0.8, b.r * 2.2, 0.25, 0.3); SFX.lightningZap({ x: cx, y: cy, z: cz }); }
+      if (violent) { Impact.flash(cx, Math.max(0.2, cy), cz, 0xffe98a); SFX.lightningZap({ x: cx, y: cy, z: cz }); }   // v4.0: real-geometry flash ring — no screen warp
       else SFX.whoosh({ x: cx, y: cy, z: cz }, 0.5);
     } else {
       // AIR: the old pop (warp pulse + leaves + dust)
@@ -5150,12 +5742,17 @@ const VFX = {
   // descending bender
   levitateEnd(e) {
     const p = e.pos;
-    this.warpPulse(p.x, Math.max(1.2, p.y + 1), p.z, 0.6, 3.2, 0.3, 0.55);
+    // v4.0: the gathered air collapses as MIST + motes + a real downwash ring —
+    // never a screen warp
+    AIRFX.mistLayer(p.x, Math.max(1.2, p.y + 1), p.z, 2.6, false);
+    AIRFX.downwashRing(p.x, p.z, 2.4, 1);
+    AIRFX.moteSpiral(p.x, 0.9, p.z, 1.8, 1, 1);
     SFX.whoosh({ x: p.x, y: p.y + 1, z: p.z }, 1.1);
   },
   airShieldPop(p, power = 1) {
-    // the pop: a gentle swelling lens pulse, leaves and dust blown outward
-    this.warpPulse(p.x, p.y, p.z, 0.4, 2.0 * power, 0.32, 0.4);
+    // the pop (v4.0): mist + a real downwash ring + motes — no lens pulse
+    AIRFX.mistLayer(p.x, p.y, p.z, 1.4 + power, false);
+    AIRFX.downwashRing(p.x, p.z, 1.8 * power, 1);
     for (let i = 0; i < Math.floor(3 * power); i++) {
       const a = rand(TAU), sp = rand(2, 5) * power;
       _sv.x = Math.cos(a) * sp; _sv.y = rand(1.4, 3.2); _sv.z = Math.sin(a) * sp;
@@ -5207,39 +5804,27 @@ const VFX = {
   },
 
   // ------- lightning bolt (Lightning Strike) -------
-  // Jagged additive polyline from the fingertips to the strike point + two forked
-  // branches, an impact ring and a flash. Fades out over ~0.26 s.
+  // v4.0 ELECTROKINESIS: procedural midpoint-displacement NOISE along every arc,
+  // re-jittered live at 25 Hz so the current crawls (never a static polyline).
+  // Two forked branches + five small BRANCH SPARKS, additive blending on every
+  // element, impact sparks with VARYING SIZES, an easeOutCubic fade, a real
+  // impact frame (hit-stop + flash ring) and a building-fracture shrapnel hook.
   lightningStrike(origin, target) {
-    const dur = 0.26;
-    const makeBolt = (a, b, amp, segs) => {
-      const dir = new THREE.Vector3().subVectors(b, a);
-      const len = dir.length(); dir.normalize();
-      const side = new THREE.Vector3().crossVectors(dir, Math.abs(dir.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0)).normalize();
-      const up2 = new THREE.Vector3().crossVectors(dir, side).normalize();
-      const pts = [];
-      for (let i = 0; i <= segs; i++) {
-        const f = i / segs;
-        const jolt = (i === 0 || i === segs ? 0.12 : 1) * Math.sin(Math.min(1, f * 1.15) * Math.PI) * amp;
-        pts.push(new THREE.Vector3(
-          a.x + dir.x * len * f + side.x * rand(-1, 1) * jolt + up2.x * rand(-1, 1) * jolt,
-          a.y + dir.y * len * f + side.y * rand(-1, 1) * jolt + up2.y * rand(-1, 1) * jolt,
-          a.z + dir.z * len * f + side.z * rand(-1, 1) * jolt + up2.z * rand(-1, 1) * jolt));
-      }
-      const geo = new THREE.BufferGeometry().setFromPoints(pts);
-      // ELECTRIC BOLT: the bolt is ELECTROKINESIS' single art now — YELLOW
-      // current, never the old pale blue
-      const mat = new THREE.LineBasicMaterial({ color: 0xffe25e, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false });
-      const line = new THREE.Line(geo, mat);
-      G.scene.add(line);
-      return line;
-    };
-    const main = makeBolt(origin, target, 0.5, 16);
+    const dur = 0.3;
+    const main = Electric.makeBolt(origin, target, 0.5, 18);
     const forks = [];
     for (let k = 0; k < 2; k++) {
       const f = rand(0.3, 0.7);
       const start = origin.clone().lerp(target, f);
-      const end = start.clone().add(new THREE.Vector3(rand(-2.4, 2.4), rand(-1.8, -0.4), rand(-2.4, 2.4)));
-      forks.push(makeBolt(start, end, 0.3, 6));
+      const end = start.clone().add(new THREE.Vector3(rand(-2.6, 2.6), rand(-2, -0.4), rand(-2.6, 2.6)));
+      forks.push(Electric.makeBolt(start, end, 0.34, 8));
+    }
+    // small BRANCH SPARKS: short jagged arcs jumping off the main channel
+    for (let k = 0; k < 5; k++) {
+      const f = rand(0.2, 0.85);
+      const sp0 = origin.clone().lerp(target, f);
+      const end = sp0.clone().add(new THREE.Vector3(rand(-1.6, 1.6), rand(-1.2, 0.8), rand(-1.6, 1.6)));
+      forks.push(Electric.makeBolt(sp0, end, 0.16, 5));
     }
     // impact ring + sparks + flash (yellow, matching the bolt)
     const ringGeo = new THREE.RingGeometry(0.12, 0.3, 26);
@@ -5250,25 +5835,30 @@ const VFX = {
     if (target.y < 1.2) ring.position.y = 0.06;
     G.scene.add(ring);
     const burstX = target.x, burstY = Math.max(0.1, target.y - 0.5), burstZ = target.z;
-    // impact sparks + flash light — YELLOW current (the bolt's own color)
-    for (let i = 0; i < 14; i++) {
+    // impact sparks — VARYING SIZES for depth, additive flashes (YELLOW current)
+    const sparkN = G.isMobile ? 9 : 16;
+    for (let i = 0; i < sparkN; i++) {
       const a = rand(TAU);
-      _sv.x = Math.cos(a) * rand(2, 6); _sv.y = rand(1, 5); _sv.z = Math.sin(a) * rand(2, 6);
+      _sv.x = Math.cos(a) * rand(2, 6.5); _sv.y = rand(1, 5.5); _sv.z = Math.sin(a) * rand(2, 6.5);
       _sp.x = burstX; _sp.y = burstY; _sp.z = burstZ;
-      this.wind(_sp, _sv, rand(0.18, 0.36), rand(0.3, 0.6), { color: [1, 0.92, 0.4], alpha: 0.95 });
+      this.wind(_sp, _sv, rand(0.16, 0.4), rand(0.16, 0.72), { color: [1, 0.92, 0.4], alpha: 0.95 });
     }
     this.ltLight.position.set(target.x, target.y + 0.5, target.z);
     this.ltLight.color.setHex(0xffe25e);
-    this.ltLight.intensity = 40;
+    this.ltLight.intensity = 46;
     this.bolts.push({ lines: [main, ...forks], ring, life: dur, ttl: dur });
+    Impact.hitStop(0.22, 70);                       // impact frame: the strike has weight
+    Impact.flash(burstX, burstY, burstZ, 0xffe98a);
+    Fracture.blast(target.x, target.z, 0.45);       // shrapnel off the nearest building face
   },
   updateBolts(dt) {
     for (let i = this.bolts.length - 1; i >= 0; i--) {
       const b = this.bolts[i];
       b.life -= dt;
       const f = Math.max(0, b.life / b.ttl);
-      for (const line of b.lines) line.material.opacity = f;
-      b.ring.material.opacity = f * 0.9;
+      const eo = 1 - Math.pow(1 - f, 3);            // easeOutCubic — the flash dies smooth, no jitter
+      for (const line of b.lines) line.material.opacity = eo;
+      b.ring.material.opacity = eo * 0.9;
       b.ring.scale.setScalar(1 + (1 - f) * 5.5);
       if (b.life <= 0) {
         for (const line of b.lines) { G.scene.remove(line); line.geometry.dispose(); line.material.dispose(); }
@@ -5467,11 +6057,14 @@ const VFX = {
         // NO core line for fire — a separate straight line kept showing through
         // between the flames; the tight particle jet alone reads as the beam
       } else if (el === 'electricity') {
-        // ELECTRIC STREAM: a living bolt — a bright yellow coreline + crackle light
+        // ELECTRIC STREAM (v4.0): the STATIC BEAM MESH IS GONE — two live jagged
+        // arcs (procedural midpoint-displacement noise, re-jittered at 25 Hz),
+        // branching sparks and additive flashes carry the current instead
         v.core = new THREE.Mesh(STREAM_BEAM_GEO, new THREE.MeshBasicMaterial({
-          color: 0xffe25e, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false,
+          color: 0xffe25e, transparent: true, opacity: 0.26, blending: THREE.AdditiveBlending, depthWrite: false,
         }));
         G.scene.add(v.core);
+        v.arcs = Electric.makeArcs(2);
         v.light = new THREE.PointLight(0xffe25e, 0, 12, 2);
         G.scene.add(v.light);
       } else if (el === 'ice') {
@@ -5481,12 +6074,8 @@ const VFX = {
         }));
         G.scene.add(v.core);
       } else {
-        // air: a faint bright streak core carries the wisps now that the leaves
-        // are gone — barely-there, but the jet still reads
-        v.core = new THREE.Mesh(STREAM_BEAM_GEO, new THREE.MeshBasicMaterial({
-          color: 0xeaf6ff, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false,
-        }));
-        G.scene.add(v.core);
+        // air (v4.0): NO coreline, NO screen distortion — spiraling dust motes
+        // and carried debris make the torrent readable indirectly
       }
     }
     v.age += dt;
@@ -5506,6 +6095,7 @@ const VFX = {
       v.light.position.set(o.x + dx * 1.1, o.y + dy * 1.1 + 0.3, o.z + dz * 1.1);
       v.light.intensity = 2.2 + Math.sin(this.time * 21) * 0.5;
     }
+    if (v.arcs) { v.arcA = { x: o.x, y: o.y, z: o.z }; v.arcB = { x: ix, y: iy, z: iz }; }   // arc endpoints for Electric.update
     // THE STREAM: particles are born AT THE HAND and ride the jet — dt-based
     // rates keep the flow identical at any frame rate (the inferno trick)
     if (el === 'fire') {
@@ -5581,10 +6171,16 @@ const VFX = {
           _sv.x = (dx + rvx * sa) * sp; _sv.y = dy * sp + rand(-0.2, 0.6); _sv.z = (dz + rvz * sa) * sp;
           this.foam(_sp, _sv, rand(0.22, 0.4), rand(0.14, 0.24), { alpha: 0.15 });
         }
-        // barely any warping now — a rare thin shimmer is all the wind shows
-        if (Math.random() < dt * 7) {
-          _wpv3.set(dx, dy, dz);
-          this.warpStreak(o.x + dx * L * 0.45, o.y + dy * L * 0.45, o.z + dz * L * 0.45, L * 0.55, 0.3, this.time * 3.4, _wpv3);
+        // spiraling dust motes ride the jet (v4.0) — indirect readability,
+        // NO warp streak, NO screen distortion
+        if (Math.random() < dt * 30) {
+          const ma = G.time * 9 + rand(TAU);
+          const mr = rand(0.15, 0.4);
+          _sp.x = o.x + dx * rand(0.8, L * 0.9) + Math.cos(ma) * mr;
+          _sp.y = o.y + dy * rand(0.8, L * 0.9) + rand(-0.1, 0.1);
+          _sp.z = o.z + dz * rand(0.8, L * 0.9) + Math.sin(ma) * mr;
+          _sv.x = dx * rand(2, 4) - Math.sin(ma) * 2.4; _sv.y = dy * rand(2, 4) + rand(0.2, 0.9); _sv.z = dz * rand(2, 4) + Math.cos(ma) * 2.4;
+          AIRFX.mote(_sp, _sv, rand(0.4, 0.8), rand(0.08, 0.15), { alpha: 0.22 });
         }
         if (Math.random() < dt * 30) {
           _sp.x = ix + rand(-0.35, 0.35); _sp.y = 0.1; _sp.z = iz + rand(-0.35, 0.35);
@@ -5621,6 +6217,7 @@ const VFX = {
     if (!v) return;
     if (v.mesh) { G.scene.remove(v.mesh); v.mesh.material.dispose(); }
     if (v.core) { G.scene.remove(v.core); v.core.material.dispose(); }
+    if (v.arcs) { for (const ln of v.arcs) { G.scene.remove(ln); ln.geometry.dispose(); ln.material.dispose(); } }
     if (v.light) G.scene.remove(v.light);
   },
   // two opposing jets COLLIDE (duel battle): a bright churn at the clash point —
@@ -5655,9 +6252,14 @@ const VFX = {
       _sp.x = handPos.x + rand(-0.08, 0.08); _sp.y = handPos.y + rand(-0.08, 0.08); _sp.z = handPos.z + rand(-0.08, 0.08);
       _sv.x = dir.x * jetSp + rand(-1.2, 1.2); _sv.y = dir.y * jetSp + rand(-0.6, 1.2); _sv.z = dir.z * jetSp + rand(-1.2, 1.2);
       if (el === 'electricity') {
-        // ARC STREAM: jagged bright streaks snap along the jet faster than the
-        // eye can parse — reads as raw lightning, never as liquid
-        this.warpStreak(handPos.x + dir.x * rand(0.5, 1.6), handPos.y + dir.y * rand(0.5, 1.6) + rand(-0.12, 0.12), handPos.z + dir.z * rand(0.5, 1.6), rand(1.4, 2.4), rand(0.5, 0.9), this.time * rand(9, 14), _wpv3.set(dir.x, dir.y, dir.z));
+        // ARC STREAM (v4.0): live jagged MINI-BOLTS snap along the jet — real
+        // procedural-noise arcs, never a warped streak
+        if (Math.random() < dt * 11 && VFX.bolts.length < 6) {
+          const s0 = _eS2.set(handPos.x + dir.x * rand(0.6, Math.min(2.2, len || 2.2)), handPos.y + dir.y * rand(0.6, Math.min(2.2, len || 2.2)) + rand(-0.15, 0.15), handPos.z + dir.z * rand(0.6, Math.min(2.2, len || 2.2)));
+          const s1 = s0.clone().add(new THREE.Vector3(dir.x * rand(0.8, 1.8) + rand(-0.7, 0.7), dir.y * rand(0.8, 1.8) + rand(-0.6, 0.6), dir.z * rand(0.8, 1.8) + rand(-0.7, 0.7)));
+          const mini = Electric.makeBolt(s0, s1, 0.14, 5);
+          VFX.bolts.push({ lines: [mini], ring: Impact._decoyRing || (Impact._decoyRing = { material: { opacity: 1, dispose() {} }, scale: { setScalar() {} }, geometry: { dispose() {} } }), life: 0.14, ttl: 0.14, mini: true });
+        }
       } else if (el === 'ice') {
         // FROST STREAM: tight cold spray — heavier, straighter and colder than
         // the water jet, with tiny crystal flecks
@@ -5672,8 +6274,8 @@ const VFX = {
       this.foam(_sp, _sv, 0.4, 0.3, { alpha: 0.3 });
     }
     if (el === 'air') {
-      _wpv3.set(dir.x, dir.y, dir.z);
-      this.warpStreak(handPos.x + dir.x * 0.8, handPos.y + dir.y * 0.8, handPos.z + dir.z * 0.8, 2.2, 0.8, this.time * 3.6, _wpv3);
+      // spiraling motes ride the duel jet too (v4.0) — no streak, no warp
+      AIRFX.moteTrail(handPos.x + dir.x * 0.8, handPos.y + dir.y * 0.8, handPos.z + dir.z * 0.8, dir, dt * 3);
     }
   },
 
@@ -7064,7 +7666,7 @@ const VFX = {
     // THE FROST MIST: no hard shard — two soft translucent fog shells that
     // breathe while they fly and shed cold vapor the whole way
     const grp = new THREE.Group();
-    const mat = new THREE.MeshBasicMaterial({ color: 0xdcf1fb, transparent: true, opacity: 0.34, depthWrite: false });
+    const mat = new THREE.MeshBasicMaterial({ color: 0xdcf1fb, transparent: true, opacity: 0.18, depthWrite: false });   // softer: the volume is the sprite cloud, not the shell
     const core = new THREE.Mesh(new THREE.SphereGeometry(CFG.FP_RADIUS * 0.8, 10, 8), mat);
     const halo = new THREE.Mesh(new THREE.SphereGeometry(CFG.FP_RADIUS * 1.55, 10, 8), mat);
     grp.add(core, halo);
@@ -7102,14 +7704,20 @@ const VFX = {
       const px = p.pos.x, py = p.pos.y, pz = p.pos.z;
       p.pos.addScaledVector(p.dir, step);
       p.grp.position.copy(p.pos);
-      // the mist breathes and sheds cold vapor behind it as it flies
+      // VOLUMETRIC MIST (v4.0): soft, LOW-OPACITY sprites that EXPAND, DRIFT and
+      // FADE — a frosty vapor cloud, never a hard ball. The shells only hint at
+      // the core; the volume IS the sprite cloud.
       const br = 1 + Math.sin(p.life * 17) * 0.16;
       p.core.scale.setScalar(br);
       p.halo.scale.setScalar((1 / br) * (1 + Math.sin(p.life * 11) * 0.1));
-      for (let k = 0; k < 2; k++) {
-        _sp.x = p.pos.x + rand(-0.3, 0.3); _sp.y = p.pos.y + rand(-0.25, 0.3); _sp.z = p.pos.z + rand(-0.3, 0.3);
-        _sv.x = -p.dir.x * rand(0.6, 1.6) + rand(-0.3, 0.3); _sv.y = rand(0.15, 0.7); _sv.z = -p.dir.z * rand(0.6, 1.6) + rand(-0.3, 0.3);
-        this.foam(_sp, _sv, rand(0.35, 0.7), rand(0.14, 0.3), { alpha: 0.32, color: [0.84, 0.94, 1] });
+      const nm = G.isMobile ? 2 : 4;
+      for (let k = 0; k < nm; k++) {
+        _sp.x = p.pos.x + rand(-0.34, 0.34); _sp.y = p.pos.y + rand(-0.3, 0.34); _sp.z = p.pos.z + rand(-0.34, 0.34);
+        _sv.x = -p.dir.x * rand(0.5, 1.7) + rand(-0.7, 0.7) + Math.sin(G.time * 3 + k) * 0.5;   // curl drift
+        _sv.y = rand(0.1, 0.8); _sv.z = -p.dir.z * rand(0.5, 1.7) + rand(-0.7, 0.7) + Math.cos(G.time * 2.6 + k) * 0.5;
+        this.smokePool.spawn({ p: { x: _sp.x, y: _sp.y, z: _sp.z }, v: { x: _sv.x, y: _sv.y, z: _sv.z },
+          life: rand(0.55, 1.0), size: rand(0.22, 0.5), grow: rand(0.5, 1.1), turb: 0.6, buoy: 0.22, grav: 0,
+          alpha: 0.14 + Math.random() * 0.1, color: [0.84, 0.94, 1] });
       }
       let hit = null, hitP = null;
       if (p.pos.y <= p.radius * 0.8) { hit = 'ground'; hitP = p.pos.clone(); }
@@ -9274,7 +9882,7 @@ const Input = {
     const t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
     const c = e.code;
-    if (['Space', 'ShiftLeft', 'ShiftRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyQ', 'KeyF', 'KeyB', 'KeyZ', 'KeyX', 'KeyE', 'KeyR', 'KeyV', 'KeyC', 'KeyG', 'KeyT', 'Tab'].includes(c)) e.preventDefault();
+    if (['Space', 'ShiftLeft', 'ShiftRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyQ', 'KeyF', 'KeyB', 'KeyZ', 'KeyX', 'KeyE', 'KeyR', 'KeyV', 'KeyC', 'KeyG', 'KeyT', 'Tab', 'KeyH'].includes(c)) e.preventDefault();
     if (this.keys[c] && down) {
       // repeat presses of toggle keys
       if (!e.repeat) {
@@ -9286,6 +9894,7 @@ const Input = {
         if (c === 'KeyT') Game.onResetKey();
         if (c === 'Tab') Game.onShiftLockKey();
         if (c === 'Escape') Game.onEscapeKey();
+        if (c === 'KeyH') Game.onFlightKey();
       }
       return;
     }
@@ -9325,6 +9934,7 @@ const Input = {
       if (c === 'KeyT') Game.onResetKey();
       if (c === 'Tab') Game.onShiftLockKey();
       if (c === 'Escape') Game.onEscapeKey();
+      if (c === 'KeyH') Game.onFlightKey();
     }
     // recompute move
     const k = this.keys;
@@ -10040,14 +10650,17 @@ class Entity {
   tornadoTick(dt) {
     for (const t of VFX.tornadoes) {
       if (t.owner !== this.id) continue;
-      t.tickAcc -= dt;
-      if (t.tickAcc > 0) continue;
-      t.tickAcc += CFG.TO_TICK;
-      for (const e of G.entities) {
-        if (e === this || !e.alive || (e.team >= 0 && e.team === this.team)) continue;
-        if (Math.hypot(e.pos.x - t.x, e.pos.z - t.z) > CFG.TO_RADIUS) continue;
-        if (e.pos.y > 5.2) continue;                          // over the funnel's top
-        Game.dealDamage(this, e, 1, 'tornado', { x: t.x, y: 1, z: t.z });
+      // CONSOLIDATED: 1 damage every 1/15 s → ONE 15-damage update per second
+      t.secAcc = (t.secAcc || 0) + dt;
+      if (t.secAcc >= 1) {
+        const dmg = Math.round((1 / CFG.TO_TICK) * t.secAcc);
+        t.secAcc = 0;
+        for (const e of G.entities) {
+          if (e === this || !e.alive || (e.team >= 0 && e.team === this.team)) continue;
+          if (Math.hypot(e.pos.x - t.x, e.pos.z - t.z) > CFG.TO_RADIUS) continue;
+          if (e.pos.y > 5.2) continue;                        // over the funnel's top
+          Game.dealDamage(this, e, dmg, 'tornado', { x: t.x, y: 1, z: t.z });
+        }
       }
     }
   }
@@ -10106,7 +10719,7 @@ class Entity {
     const v = B.victim;
     if (!v || !v.alive || v.state !== 'bubbled' || B.t <= 0 || this.chi <= 1) { this.endBubble(false); return; }
     B.t -= dt;
-    this.chi = Math.max(0, this.chi - CFG.BUB_CHI_S * dt);   // 1 chi every 1/15 s
+    this.drainChi(CFG.BUB_CHI_S * dt);   // 15 chi/s — applied in ONE consolidated update per second
     B.oxyT += dt;
     if (B.oxyT >= 1) { B.oxyT -= 1; Game.dealDamage(this, v, CFG.BUB_OXY_DPS, 'oxygen', null); }
   }
@@ -10144,7 +10757,7 @@ class Entity {
     v.grounded = false;
     Game.dealDamage(this, v, Math.round(CFG.BUB_THROW_DMG * c), 'airthrow', this.pos);
     VFX.gustBurst(v.pos, 1.5 * c);
-    VFX.warpPulse(v.pos.x, v.pos.y + 0.8, v.pos.z, 0.4, 2.6 * c, 0.45, 0.4);
+    AIRFX.mistLayer(v.pos.x, v.pos.y + 0.8, v.pos.z, 2.2 * c, false);   // v4.0: mist, not a screen warp
     if (this.local) Net.sendAbility({ kind: 'bubblethrow', v: [+dir.x.toFixed(2), +dir.y.toFixed(2), +dir.z.toFixed(2)], c: +c.toFixed(2) });
     this.endBubble(true);
   }
@@ -10247,13 +10860,14 @@ class Entity {
       if (this.animator.actName !== 'levitateidle' && this.animator.actions.levitateidle) {
         this.animator.play('levitateidle', { fade: 0.3 });
       }
-      this._lvTickT -= dt;
-      while (this._lvTickT <= 0) {
-        this._lvTickT += CFG.LV_TICK;
+      this._lvSecAcc = (this._lvSecAcc || 0) + dt;
+      if (this._lvSecAcc >= 1) {   // CONSOLIDATED: 1 dmg per 1/20 s → ONE 25-damage update per second
+        const dmg = Math.round((1 / CFG.LV_TICK) * this._lvSecAcc);
+        this._lvSecAcc = 0;
         for (const e of G.entities) {
           if (e === this || !e.alive || (e.team >= 0 && e.team === this.team)) continue;
           if (Math.hypot(e.pos.x - this.pos.x, e.pos.z - this.pos.z) > CFG.LV_RADIUS) continue;
-          Game.dealDamage(this, e, 1, 'levitate', this.pos);
+          Game.dealDamage(this, e, dmg, 'levitate', this.pos);
         }
       }
     }
@@ -10280,8 +10894,8 @@ class Entity {
         VFX.leaf(_sp, _sv, rand(1.4, 2.2), rand(0.5, 0.7));
         if (Math.random() < 0.5) VFX.dust({ x: x + Math.cos(a) * r, y: 0.12, z: z + Math.sin(a) * r }, { x: -Math.sin(a) * 2, y: 0.7, z: Math.cos(a) * 2 }, 0.4, 0.7, { alpha: 0.3 });
       }
-      VFX.warpVortex(x, 0.9, z, 2.2, 0.3, G.time * 5);
-      VFX.warpRing(x, 0.5, z, 2.5, 0.22, G.time * 4);
+      AIRFX.moteSpiral(x, 0.9, z, 2.2, 1, dt);                       // gathering: a spiraling mote column
+      AIRFX.downwashRing(x, z, 2.5 * (0.4 + 0.6 * f), dt);           // ground ring swelling as the lift nears
       return;
     }
     // FLOATING: streams pull from every victim in range and circle the bender
@@ -10293,8 +10907,7 @@ class Entity {
       if (e.startChoke) e.startChoke();          // can't breathe: neck grab + sway
       const mx = e.pos.x + dx * 0.42, mz = e.pos.z + dz * 0.42;
       const my = lerp(e.pos.y + 1.0, y + 1.1, 0.42);
-      _wpv3.set(dx / d, (y + 1.1 - (e.pos.y + 1.0)) / d, dz / d);
-      VFX.warpStreak(mx, my, mz, Math.max(1.6, d * 0.55), 0.8, G.time * 4, _wpv3);
+      AIRFX.moteStream(mx, my, mz, x, y + 1.1, z, dt);   // a spiraling mote stream carries the pull
       // a leaf rides each stream toward the bender
       if (Math.random() < dt * 3) {
         _sp.x = e.pos.x + rand(-0.4, 0.4); _sp.y = e.pos.y + rand(0.6, 1.8); _sp.z = e.pos.z + rand(-0.4, 0.4);
@@ -10303,9 +10916,9 @@ class Entity {
       }
     }
     // the gathered air keeps circulating around the bender, now up high
-    VFX.warpVortex(x, y + 0.6, z, 1.7, 0.3, G.time * 4.6);
-    VFX.warpVortex(x, y + 1.8, z, 2.3, 0.24, G.time * 3.6 + 1.9);
-    VFX.warpRing(x, y + 1.2, z, 2.7, 0.26, G.time * 3.2);
+    AIRFX.moteSpiral(x, y + 0.6, z, 1.7, 1, dt);
+    AIRFX.moteSpiral(x, y + 1.8, z, 2.3, 1, dt);
+    AIRFX.downwashRing(x, z, 2.7, dt);
     this._lvVisAcc = (this._lvVisAcc || 0) + dt;
     if (this._lvVisAcc > 0.07) {
       this._lvVisAcc = 0;
@@ -10456,6 +11069,7 @@ class Entity {
     this._eqPaused = false;
     this.setState('earthquake', true);
     this.actionTimer = CFG.EQ_TIME;
+    Fracture.blast(this.pos.x, this.pos.z, 1.5);   // TRIGGER EVENT: the convulsion fractures the nearest building face
     this.actionDur = CFG.EQ_TIME;
     VFX.earthquakeStart(this.pos, CFG.EQ_RADIUS);
     if (this.local) { Net.sendAbility({ kind: 'earthquake' }); addShake(0.3); }
@@ -10490,14 +11104,16 @@ class Entity {
     this._eqT -= dt;
     VFX.earthquakeShake(this.pos, CFG.EQ_RADIUS, dt);
     addShake(0.014);
-    this._eqTick -= dt;
-    if (this._eqTick <= 0) {
-      this._eqTick += CFG.EQ_TICK;
+    // CONSOLIDATED: 1 damage every 4/75 s → ONE ~19-damage update per second
+    this._eqSecAcc = (this._eqSecAcc || 0) + dt;
+    if (this._eqSecAcc >= 1) {
+      const dmg = Math.round((1 / CFG.EQ_TICK) * this._eqSecAcc);
+      this._eqSecAcc = 0;
       for (const e of G.entities) {
         if (e === this || !e.alive || (e.team >= 0 && e.team === this.team)) continue;
         if (e.pos.y > 1.9) continue;                          // quake rolls on the ground
         if (Math.hypot(e.pos.x - this.pos.x, e.pos.z - this.pos.z) <= CFG.EQ_RADIUS) {
-          Game.dealDamage(this, e, 1, 'earthquake', this.pos);
+          Game.dealDamage(this, e, dmg, 'earthquake', this.pos);
         }
       }
     }
@@ -10802,17 +11418,12 @@ class Entity {
     if (!this._streamOn || !this.alive) return;
     // chi burn: 1 chi per 1/5 s — damage ticks run FASTER (1 HP per 1/10 s) but
     // the chi cost stays the same, so the valve's economy is unchanged
-    this._streamChiAcc = (this._streamChiAcc || 0) + dt;
-    while (this._streamChiAcc >= CFG.STREAM_CHI_TICK) {
-      this._streamChiAcc -= CFG.STREAM_CHI_TICK;
-      this.chi -= 1;
-      if (this.chi <= 0) {
-        this.chi = 0;
-        this._streamChiAcc = 0;
-        this.endStream('chi');
-        if (this.local) { UI.toast('Out of chi — the stream dies', 1100); UI.flashChi(); }
-        return;
-      }
+    this.drainChi(CFG.STREAM_CHI_HZ * dt);   // 5 chi/s in ONE consolidated update per second
+    if (this._chiDrained) {
+      this._chiDrained = false;
+      this.endStream('chi');
+      if (this.local) { UI.toast('Out of chi — the stream dies', 1100); UI.flashChi(); }
+      return;
     }
     const o = this.handWorld('rightHand', _v4);
     const aim = CamCtl.aimTargetPoint(_v5, CFG.STREAM_RANGE + 6);
@@ -10852,11 +11463,13 @@ class Entity {
         }
       }
       if (perp <= rr && (this.local || (this.kind === 'bot' && Game.isMatchHost))) {
+        // CONSOLIDATED: 1 HP per 1/10 s → ONE 10-damage update per second
         const acc = this._streamAcc || (this._streamAcc = {});
         acc[e.id] = (acc[e.id] || 0) + dt;
-        if (acc[e.id] >= CFG.STREAM_TICK) {
-          acc[e.id] -= CFG.STREAM_TICK;
-          if (e.alive) Game.dealDamage(this, e, 1, 'stream', e.pos);
+        if (acc[e.id] >= 1) {
+          const dmg = CFG.STREAM_DMG_HZ * acc[e.id];
+          acc[e.id] = 0;
+          if (e.alive) Game.dealDamage(this, e, dmg, 'stream', e.pos);
         }
         // ICE STREAM freeze clock: 5 s of UNBROKEN contact encases them for 3 s
         if (this.elem === 'ice') {
@@ -11715,9 +12328,7 @@ class Entity {
         }
       }
       }
-      this.chi = Math.min(this.chiMax, this.chi + CFG.CHI_REGEN * dt);
-      this.stamDelay = Math.max(0, (this.stamDelay || 0) - dt);
-      if (this.stamDelay <= 0) this.stam = Math.min(this.stamMax, this.stam + CFG.STAM_REGEN * dt);
+      this.regenTick(dt);   // chi + stamina: ONE consolidated update per second (same totals)
       this.bubbleTrappedTick(dt);
       this.animator.update(dt);
       this.syncVisual(dt);
@@ -11761,8 +12372,7 @@ class Entity {
         // (even the cheap fireball's drain would otherwise hide behind regen).
         // If the pool runs dry the charge freezes where it is (you can still release it).
         const rate = this._baseCost * (maxC - 1) / CFG.CHARGE_TIME + CFG.CHI_REGEN;
-        const pay = Math.min(rate * dt, Math.max(0, this.chi));
-        this.chi -= pay;
+        this.drainChi(rate * dt);   // consolidated: charged holds pay in the 1 Hz tick
         this._extraSpent += pay;
         this._charge = Math.min(
           1 + (maxC - 1) * Math.min(1, this._holdT / CFG.CHARGE_TIME),
@@ -11778,19 +12388,11 @@ class Entity {
     }
     // channeling the stream pauses regen — the jet costs exactly 1 chi per
     // 1/5 s, so the valve really does have to be shut before the chi dries up
-    if (!this._streamOn) this.chi = Math.min(this.chiMax, this.chi + CFG.CHI_REGEN * dt);
-    this.stamDelay = Math.max(0, (this.stamDelay || 0) - dt);
-    if (this.stamDelay <= 0) this.stam = Math.min(this.stamMax, this.stam + CFG.STAM_REGEN * dt);
+    if (!this._streamOn) this.regenTick(dt);   // consolidated regen while the stream valve is open
     // HEALTH REGEN: 1 HP every 0.5 s — but only once the body has gone
     // HP_REGEN_DELAY (2 s) without being hit; every fresh hit resets the clock
     const hurtAgo = (G.time || 0) - (this._lastHurtT ?? -999);
-    if (hurtAgo >= CFG.HP_REGEN_DELAY) {
-      this._hpAcc = (this._hpAcc || 0) + dt;
-      while (this._hpAcc >= CFG.HP_REGEN_TICK) {
-        this._hpAcc -= CFG.HP_REGEN_TICK;
-        if (this.hp > 0 && this.hp < this.hpMax) this.hp = Math.min(this.hpMax, this.hp + 1);
-      }
-    } else this._hpAcc = 0;
+    if (hurtAgo >= CFG.HP_REGEN_DELAY) this.hpRegenTick(dt);   // +HP once per second (same 2 HP/s total) else this._hpAcc = 0;
     this.flashT = Math.max(0, this.flashT - dt);
     if (this.mat && this.mat.emissive) this.mat.emissiveIntensity = this.flashT > 0 ? 0.9 : 0;
     if (this.flashT > 0 && this.mat && this.mat.emissive) this.mat.emissive.setHex(0x992200); else if (this.mat && this.mat.emissive) this.mat.emissive.setHex(0x000000);
@@ -11879,10 +12481,12 @@ class Entity {
       const wishZ = camF.z * -mv.z + camR.z * mv.x;
       const moving = Math.hypot(wishX, wishZ) > 0.15;
 
-      if (!rooted && !this._lockedState() && !this._duelLock()) {
+      if (this._flying && Flight.active(this) && !this._duelLock() && !this._lockedState() && this.state !== 'bubbled') {
+        Flight.drive(this, dt, camF, camR, mv);   // H-FLIGHT: camera-relative thrust (Fire + Air)
+      } else if (!rooted && !this._lockedState() && !this._duelLock()) {
         // running toggle drains while moving
         const wantRun = this.runToggle && moving && this.grounded && this.stam > 0;
-        if (wantRun) { this.stam -= CFG.RUN_DRAIN * dt; this.stamDelay = CFG.STAM_DELAY; if (this.stam <= 0) { this.stam = 0; this.runToggle = false; } }
+        if (wantRun) { this.drainStam(CFG.RUN_DRAIN * dt); this.stamDelay = CFG.STAM_DELAY; }   // consolidated 1 Hz drain
         // caught inside an enemy earthquake: crawl only. Channeling your own
         // quake: the convulsion drags you to HALF speed.
         const speed = (wantRun ? CFG.RUN_SPEED : CFG.WALK_SPEED)
@@ -12020,7 +12624,8 @@ class Entity {
       this.vel.x *= fr;
       this.vel.z *= fr;
     }
-    this.vel.y -= CFG.GRAVITY * dt;
+    if (this._flying) Flight.integrate(this, dt);   // flight: no gravity — the element carries the body
+    else this.vel.y -= CFG.GRAVITY * dt;
     this.pos.addScaledVector(this.vel, dt);
     if (!isFinite(this.pos.x) || !isFinite(this.pos.y) || !isFinite(this.pos.z)) {
       this.pos.set(0, 0, 0); this.vel.set(0, 0, 0);   // NaN firewall — recover, never corrupt
@@ -12154,18 +12759,18 @@ class Entity {
   // Parametric: 1 damage every CFG.INF_TICK_S (= window / INF_DMG) while the torrent
   // burns, so the window always deals exactly INF_DMG total whatever its length.
   infernoDamageTick(dt) {
-    if (this._infTickT === undefined) { this._infTickT = CFG.INF_TICK_S; this._infAcc = {}; this._infAccT = 1; }
-    this._infTickT -= dt;
-    let guard = 0;
-    while (this._infTickT <= 0 && guard++ < 6) {
-      this._infTickT += CFG.INF_TICK_S;
-      this.infernoTickTest();
+    // CONSOLIDATED: the 1-damage-per-1/35 s torrent becomes ONE reach-checked
+    // update per second delivering the SAME total (35 dmg/s), scaled by the
+    // elapsed time when a frame overshoots the boundary. No fractional ticks.
+    if (this._infAcc === undefined) { this._infAcc = {}; this._infSecAcc = 0; }
+    this._infSecAcc += dt;
+    if (this._infSecAcc >= 1) {
+      const scale = this._infSecAcc;
+      this._infSecAcc = 0;
+      this.infernoTickTest(scale);
     }
-    // remote victims: batch ticks, flush as one hit per second (no per-tick net spam)
-    this._infAccT -= dt;
-    if (this._infAccT <= 0) { this._infAccT = 1; this.flushInfernoAcc(); }
   }
-  infernoTickTest() {
+  infernoTickTest(scale = 1) {
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     for (const e of G.entities) {
       if (e === this || !e.alive) continue;
@@ -12178,8 +12783,9 @@ class Entity {
       // the torrent also WEIGHS them down — the same crawl the earthquake gives
       // (EQ_SLOW), refreshed while the fire keeps touching them
       e._infSlowT = Math.max(e._infSlowT || 0, 0.6);
-      if (e.kind === 'remote') { this._infAcc[e.id] = (this._infAcc[e.id] || 0) + 1; continue; }
-      Game.dealDamage(this, e, 1, 'inferno', this.pos);
+      const dmg = (1 / CFG.INF_TICK_S) * scale;   // 35 × elapsed seconds
+      if (e.kind === 'remote') { this._infAcc[e.id] = (this._infAcc[e.id] || 0) + dmg; continue; }
+      Game.dealDamage(this, e, dmg, 'inferno', this.pos);
     }
   }
   flushInfernoAcc() {
@@ -15463,6 +16069,10 @@ const Game = {
   // ---------- damage routing ----------
   dealDamage(attacker, target, dmg, kind, fromPos) {
     if (!target.alive) return;
+    // BEAM-CLASH IMMUNITY: actors locked in a clash battle (streams / inferno /
+    // earthquake) are immune to every OUTSIDE attack while the struggle runs —
+    // the clash is decided by taps and the push vector, never by stray damage
+    if (this.duels && this.duels.some((D) => D.phase === 'battle' && (D.a === target || D.b === target))) return;
     if (!attacker) {   // DoT ticks whose caster is gone (left the match) still land
       target.applyDamage(dmg, null, kind, fromPos);
       return;
@@ -15811,9 +16421,10 @@ const Game = {
         // the leak: 1 HP every 1/33 s — owner-authoritative, routed like every hit
         if (a.local || (a.kind === 'bot' && this.isMatchHost)) {
           B.tickT += dt;
-          while (B.tickT >= CFG.WT_TICK) {
-            B.tickT -= CFG.WT_TICK;
-            if (v.alive) this.dealDamage(a, v, 1, 'wateroxy', null);
+          if (B.tickT >= 1) {   // CONSOLIDATED: 20 × 1/20 s ticks → ONE 20-damage update per second
+            const dmg = Math.round((1 / CFG.WT_TICK) * B.tickT);
+            B.tickT = 0;
+            if (v.alive) this.dealDamage(a, v, dmg, 'wateroxy', null);
           }
         }
       }
@@ -15861,6 +16472,9 @@ const Game = {
   explodeSpikeTrail(tr) {
     const bx = tr.x, bz = tr.z;
     VFX.spikeBurst(bx, bz);
+    IceFields.spawn(tr.owner, bx, bz, !!tr.visualOnly);   // PERSISTENT ground spikes: standing debris that keeps hurting
+    Impact.hitStop(0.2, 70);                              // impact frame: the burst lands with weight
+    Impact.flash(bx, 0.6, bz, 0xbfeaff);
     addShake(0.35);
     SFX.iceShatter({ x: bx, y: 0.6, z: bz });
     if (tr.head) { G.scene.remove(tr.head); tr.head = null; }
@@ -16038,6 +16652,8 @@ const Game = {
         }
         addShake(0.6);
         SFX.thud({ x: rs.tx, y: 1, z: rs.tz });
+        Fracture.blast(rs.tx, rs.tz, 1.1);           // TRIGGER EVENT: boulders fracture nearby structures
+        Impact.hitStop(0.16, 65);
         if (!rs.visualOnly) {
           // the crush: anyone still inside the ring when the rocks land is slammed
           for (const e of G.entities) {
@@ -16463,6 +17079,7 @@ const Game = {
 
   onNetAbility(m) {    const e = G.entities.find((x) => x.id === m.id || x.id === m.src);   // m.src: pre-id-stamp clients
     if (!e || e.local) return;
+    if (m.kind === 'flyon' || m.kind === 'flyoff') { Flight.setRemote(e, m.kind === 'flyon'); return; }
     if (this._ghostSince && this._ghostSince[e.id]) { delete this._ghostSince[e.id]; UI.toast(e.name + ' is back', 2200); }
     // corrupt/hostile payload guard: every kind below indexes fixed fields — a
     // malformed message must skip cleanly instead of throwing mid-frame
@@ -17097,7 +17714,9 @@ const Game = {
     }
   },
   frameBody() {
-    const dt = Math.min(0.05, G.clock.getDelta());
+    const dtRaw = Math.min(0.05, G.clock.getDelta());
+    Perf.frame(dtRaw);                                        // dynamic resolution keeps the frame pace
+    const dt = dtRaw * Impact.timeScale(dtRaw);               // impact frames: the world dips for weight
     G.time += dt;
     try { ElemPreview.update(dt); } catch (e) {}
     const inGame = (G.mode === 'match' || G.mode === 'training');
@@ -17186,6 +17805,13 @@ const Game = {
       // new ability sims: the fire trail's crawling line + the quad-rock slams
       this.updateFireTrails(dt);
       this.updateSpikeTrails(dt);
+      IceFields.update(dt);            // persistent ice spike fields (contact damage)
+      Fracture.update(dt);             // falling building debris (rigid bodies)
+      Trails.update(dt);               // pooled ability ribbons
+      Flight.update(dt);               // flight upkeep + palm flames / wind helix
+      Electric.update(dt);             // dynamic arc re-jitter (25 Hz)
+      AIRFX.update(dt);                // downwash rings + debris chips
+      Impact.update(dt);               // impact flash rings
       this.updateRockSlams(dt);
       this.updateQuadRockFall(dt);
       // tap-battle duels (inferno clash / earthquake clash)
@@ -17282,6 +17908,56 @@ function teamTint(team) {
   return 0xd8c9b8;
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ═══════════════ v4.0 late bindings — prototype + Game extensions ═══════════
+
+// CONSOLIDATED RESOURCE ROUTINES (1 Hz): every regen, drain and damage-over-
+// time lands as ONE update per second, scaled by elapsed time so the totals
+// are IDENTICAL to the old fractional per-frame ticks — but the stat writes,
+// HUD churn and network-visible values now change once per second.
+Object.assign(Entity.prototype, {
+  regenTick(dt) {
+    this._chiAcc = (this._chiAcc || 0) + dt;
+    if (this._chiAcc >= 1) {
+      this.chi = Math.min(this.chiMax, this.chi + CFG.CHI_REGEN * this._chiAcc);
+      this._chiAcc = 0;
+      this._chiDrained = false;
+    }
+    this.stamDelay = Math.max(0, (this.stamDelay || 0) - dt);
+    if (this.stamDelay <= 0) {
+      this._stamAcc = (this._stamAcc || 0) + dt;
+      if (this._stamAcc >= 1) { this.stam = Math.min(this.stamMax, this.stam + CFG.STAM_REGEN * this._stamAcc); this._stamAcc = 0; }
+    }
+  },
+  hpRegenTick(dt) {
+    this._hpSecAcc = (this._hpSecAcc || 0) + dt;
+    if (this._hpSecAcc >= 1) {
+      const heal = (1 / CFG.HP_REGEN_TICK) * this._hpSecAcc;    // 2 HP per second — same total
+      this._hpSecAcc = 0;
+      if (this.hp > 0 && this.hp < this.hpMax) this.hp = Math.min(this.hpMax, this.hp + heal);
+    }
+  },
+  drainChi(amount) {
+    this._chiDrainAcc = (this._chiDrainAcc || 0) + amount;
+    if (this._chiDrainAcc >= 1) {
+      this.chi = Math.max(0, this.chi - this._chiDrainAcc);
+      this._chiDrainAcc = 0;
+      if (this.chi <= 0) this._chiDrained = true;
+    }
+  },
+  drainStam(amount) {
+    this._stamDrainAcc = (this._stamDrainAcc || 0) + amount;
+    if (this._stamDrainAcc >= 1) {
+      this.stam = Math.max(0, this.stam - this._stamDrainAcc);
+      this._stamDrainAcc = 0;
+      if (this.stam <= 0 && this.runToggle) this.runToggle = false;
+    }
+  },
+});
+
+// H KEY — flight toggle (Fire + Air only)
+Game.onFlightKey = function () { Flight.toggle(G.me); };
+
 const frame = () => new Promise((r) => requestAnimationFrame(r));
 
 // persistent gameplay message handlers (net events use Net.handlers.onEvent)
