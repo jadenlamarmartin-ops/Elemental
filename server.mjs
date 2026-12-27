@@ -858,15 +858,61 @@ function parseRange(header, size) {
   return { start, end };
 }
 
+// ─── /api/translate — the SECURE DeepL proxy ─────────────────────────────────
+// The frontend POSTs { text | texts, target_lang }. This handler forwards the
+// request to the Python translate service (TRANSLATE_URL environment variable)
+// which holds the DEEPL_API_KEY. The secret key NEVER reaches the browser.
+async function apiTranslate(req, res) {
+  let body = '';
+  let tooBig = false;
+  req.on('data', (c) => {
+    body += c;
+    if (body.length > 65536) { tooBig = true; req.destroy(); }
+  });
+  req.on('end', async () => {
+    if (tooBig) return;
+    const upstream = process.env.TRANSLATE_URL || '';
+    if (!upstream) {
+      json(res, 503, { error: 'translation backend not configured — set TRANSLATE_URL (see UPLOAD GUIDE)' });
+      return;
+    }
+    let parsed;
+    try { parsed = JSON.parse(body || '{}'); } catch { json(res, 400, { error: 'invalid JSON body' }); return; }
+    const texts = Array.isArray(parsed.texts) ? parsed.texts
+      : (typeof parsed.text === 'string' ? [parsed.text] : null);
+    if (!texts || !texts.length || texts.length > 50) { json(res, 400, { error: 'text or texts (1..50) required' }); return; }
+    const target = String(parsed.target_lang || 'EN-US').slice(0, 12);
+    try {
+      const ctrl = AbortSignal.timeout(20000);
+      const r = await fetch(upstream.replace(/\/+$/, '') + '/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ texts, target_lang: target }),
+        signal: ctrl,
+      });
+      const out = await r.text();
+      res.writeHead(r.status, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'no-store',
+      });
+      res.end(out);
+    } catch (err) {
+      json(res, 502, { error: 'translation upstream failed', detail: String((err && err.message) || err) });
+    }
+  });
+}
+
 async function route(req, res) {
   const p = new URL(req.url, 'http://x').pathname;
 
   // CORS — the map is cloud content for every connected client, whatever origin
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Range, If-None-Match, If-Modified-Since');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Range, If-None-Match, If-Modified-Since, Content-Type');
   res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, ETag, X-Map-State, Retry-After');
   if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+  if (p === '/api/translate' && req.method === 'POST') return apiTranslate(req, res);
   if (req.method !== 'GET' && req.method !== 'HEAD') { json(res, 405, { error: 'method not allowed' }); return; }
 
   if (p === '/' || p === '/index.html') return serveGame(req, res);
@@ -1280,6 +1326,15 @@ function mqttPacketIn(st, type, flags, body) {
         if (cm && cm.t === 'chat' && typeof cm.txt === 'string' && cm.txt) {
           cm.txt = maskChat(cm.txt).slice(0, 120);
           payload = Buffer.from(JSON.stringify(cm));
+          // CHAT HISTORY (v5.0): the room keeps its last 11 lines. A joiner
+          // receives the log on hello; the whole log is purged the moment the
+          // room empties (leave, prune, or every socket gone).
+          const r0 = PUB_TOPICS.get(topic);
+          const p0 = st.playerId ? r0.players.get(st.playerId) : null;
+          if (!r0.chatLog) r0.chatLog = [];
+          r0.chatLog.push({ id: cm.id, name: (p0 && p0.name) || String(cm.id || '').slice(0, 6) || 'Bender',
+            txt: cm.txt, lang: cm.lang || null, ts: Date.now() });
+          while (r0.chatLog.length > 11) r0.chatLog.shift();
         }
       } catch {}
     }
@@ -1409,10 +1464,19 @@ function roomSniff(st, topic, payloadStr) {
     st.playerId = m.id;
     st.roomId = room.id;
     roomEmit(room);
+    // v5.0: hand the joiner the room's chat history DIRECTLY (a private
+    // publish on the room topic — no echo to the rest of the room)
+    if (room.chatLog && room.chatLog.length) {
+      wsSend(st, wsEncode(2, mqttPublishFrame(room.topic, JSON.stringify({ t: 'chat', hist: room.chatLog.slice(-11) }))));
+    }
   } else if (m && m.t === 'leave' && m.id) {
     if (room.players.delete(m.id)) {
       log(`[room] ${room.name}: -${String(m.id).slice(0, 14)} (${room.players.size} in room)`);
       roomEmit(room);
+      if (room.players.size === 0 && room.chatLog && room.chatLog.length) {
+        room.chatLog = [];
+        log(`[room] ${room.name}: chat history purged (room empty)`);
+      }
     }
   }
 }
@@ -1462,6 +1526,11 @@ function roomPrune() {
       if (dead) { room.players.delete(id); changed = true; }
     }
     if (changed) roomEmit(room);
+    // v5.0: an emptied room forgets its chat the moment the prune notices
+    if (room.players.size === 0 && room.chatLog && room.chatLog.length) {
+      room.chatLog = [];
+      log(`[room] ${room.name}: chat history purged (room empty)`);
+    }
   }
 }
 
