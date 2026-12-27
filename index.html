@@ -163,7 +163,10 @@ body { font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; color: #e8e
 @media (max-width: 560px) { .elem-grid { grid-template-columns: repeat(2, 1fr); } }
 
 /* ---------- HUD ---------- */
-#hud { position: absolute; inset: 0; pointer-events: none; z-index: 15; }
+/* v5.2: z 19 — above #touch-ui (18) so the pause + chat buttons receive taps on
+   mobile; the full-screen #look-zone used to swallow them. #hud is
+   pointer-events:none, only its real buttons ever catch hits. */
+#hud { position: absolute; inset: 0; pointer-events: none; z-index: 19; }
 .hud-topleft { position: absolute; top: max(12px, env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left)); width: min(340px, 44vw); }
 .hud-name { font-weight: 800; letter-spacing: 0.12em; font-size: 0.95rem; text-shadow: 0 1px 6px #000; margin-bottom: 0.3rem; }
 .bar { position: relative; height: 17px; border-radius: 9px; background: rgba(8,10,14,0.72); overflow: hidden; margin-bottom: 6px; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.12), 0 2px 10px rgba(0,0,0,0.4); }
@@ -536,7 +539,7 @@ body.touch .hud-abilities { display: none !important; }
         <button id="btn-chars" class="mbtn primary">MY CHARACTERS (0/5)</button>
         <button id="btn-howto" class="mbtn">HOW TO PLAY</button>
         <button id="btn-settings" class="mbtn">SETTINGS</button>
-        <button id="btn-language" class="mbtn"><svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.7 2.6 4 5.6 4 9s-1.3 6.4-4 9c-2.7-2.6-4-5.6-4-9s1.3-6.4 4-9z"/></svg>LANGUAGE</button>
+        <!-- v5.2: the menu LANGUAGE button is gone — language lives in Settings now -->
       </div>
       <div class="menu-char-chip" id="menu-char-chip">CHARACTER: <b>default bender</b></div>
       <div id="menu-account-chip"><span id="account-chip-k">ACCOUNT STATUS: </span><b id="account-chip-label">GUEST</b></div>
@@ -752,6 +755,7 @@ body.touch .hud-abilities { display: none !important; }
       <button class="ab" id="ab-v" style="display:none"><div class="cd" id="cd-v"></div><span class="key">V</span><span class="cost">130</span><span class="ab-ico"></span><div class="ab-label">WINDRIDE</div></button>
       <button class="ab" id="ab-c" style="display:none"><div class="cd" id="cd-c"></div><span class="key">C</span><span class="cost">80</span><span class="ab-ico"></span><div class="ab-label">ICE SPIKES</div></button>
       <button class="ab" id="ab-g" style="display:none"><div class="cd" id="cd-g"></div><span class="key">G</span><span class="cost">5/s</span><span class="ab-ico"></span><div class="ab-label">STREAM</div></button>
+      <button class="ab" id="ab-h" style="display:none"><div class="cd" id="cd-h"></div><span class="key">H</span><span class="cost">10/s</span><span class="ab-ico"></span><div class="ab-label">FLIGHT</div></button>
     </div>
     <div id="hint-training" class="hint-training hidden">TRAINING — attack the dummies · T: reset dummies · ESC: menu</div>
     <div id="chatbar">
@@ -930,6 +934,7 @@ body.touch .hud-abilities { display: none !important; }
       <button class="tbtn small" id="tb-run">RUN</button>
       <button class="tbtn small" id="tb-jump">JUMP</button>
       <button class="tbtn small" id="tb-roll">ROLL</button>
+      <button class="tbtn small" id="tb-fly" style="display:none">FLY</button>
     </div>
     <div class="tbtns-abilities">
       <button class="tbtn ab" id="tb-q"><span class="ab-ico"></span><span>20</span></button>
@@ -9248,7 +9253,9 @@ function buildCityIntoScene(radius) {
       if (rng() < 0.3) tankSpots.push([bx + (rng() - 0.5) * (bw - 3), 0.14 + h + 0.95, bz + (rng() - 0.5) * (bd - 3)]);
       // REAL box collider with a real height: (hw, hd, h) — everything that
       // pushes, bursts and lands on objects reads this from now on
-      obstacles.push({ x: bx, z: bz, r: Math.hypot(bw, bd) / 2 + 0.35, hw: bw / 2, hd: bd / 2, h: 0.14 + h, box: true });
+      // v5.2: the box matches the VISIBLE street-level base band (bw+0.14 wide)
+      // and rises to the cornice top (0.14 + h + 0.55) — no phantom margin
+      obstacles.push({ x: bx, z: bz, r: Math.hypot(bw + 0.14, bd + 0.14) / 2, hw: bw / 2 + 0.07, hd: bd / 2 + 0.07, h: 0.14 + h + 0.55, box: true });
     };
     if (isDowntown) {
       const bw = 9.5 + rng() * Math.max(1, maxSide - 9.5), bd = 9 + rng() * Math.max(1, maxSide - 9);
@@ -9300,7 +9307,7 @@ function buildCityIntoScene(radius) {
     const bowl = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.1, 0.3, 16), stoneMat);
     bowl.position.set(0, 3.1, 0); bowl.castShadow = castShadows;
     grp.add(b1, wat, col, bowl);
-    obstacles.push({ x: 0, z: 0, r: 4.6, h: 1.0 });      // the rim is jumpable, the column is not solid
+    obstacles.push({ x: 0, z: 0, r: 4.42, h: 0.95 });    // v5.2: matches the visible rim (r 4.2-4.5, h 0.9) — the old 4.6 ring blocked 0.6 m of invisible pavement
   }
   // ── v5.0: the two new park blocks get their own fountains ──
   for (const pk of parks) {
@@ -9313,7 +9320,7 @@ function buildCityIntoScene(radius) {
     const pc2 = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.52, 1.5, 10), stoneMat);
     pc2.position.set(fx2, 1.4, fz2); pc2.castShadow = castShadows;
     grp.add(pb1, pw2, pc2);
-    obstacles.push({ x: fx2, z: fz2, r: 2.9, h: 0.85 });
+    obstacles.push({ x: fx2, z: fz2, r: 2.68, h: 0.75 });   // v5.2: matches the visible rim (r 2.6-2.8, h 0.7)
   }
 
   // ── buildings merged into a handful of draw calls ──────────────────────────
@@ -9397,7 +9404,7 @@ function buildCityIntoScene(radius) {
       const col = new THREE.Color(greens[(s[3] * greens.length) | 0]);
       c1.setColorAt(i, col);
       c2.setColorAt(i, col.clone().multiplyScalar(1.12));
-      obstacles.push({ x: tx, z: tz, r: 0.42, h: 2.6 });   // the trunk blocks, the canopy does not
+      obstacles.push({ x: tx, z: tz, r: 0.26, h: 2.6 });   // v5.2: trunk visual radius ≤ 0.26 — the old 0.42 ring pushed bodies 0.6 m off thin trunks
     });
     trunks.instanceMatrix.needsUpdate = true;
     c1.instanceMatrix.needsUpdate = true; c2.instanceMatrix.needsUpdate = true;
@@ -9435,8 +9442,10 @@ function buildCityIntoScene(radius) {
         bodiesIM.setColorAt(i, new THREE.Color(palette[(rng() * palette.length) | 0]));
         // a car is a BOX: long axis follows the road it parked on (axis 0 =
         // z-running road → the car runs along z), and you can JUMP ON IT
-        if (s[2] === 0) obstacles.push({ x: s[0], z: s[1], r: 2.2, hw: 0.95, hd: 2.05, h: 1.5, box: true });
-        else obstacles.push({ x: s[0], z: s[1], r: 2.2, hw: 2.05, hd: 0.95, h: 1.5, box: true });
+        // v5.2: width matches the 1.85 m body, height matches the cabin roof
+        // (top ≈ 1.94) — you land ON the roof, projectiles stop at the glass
+        if (s[2] === 0) obstacles.push({ x: s[0], z: s[1], r: 2.2, hw: 0.93, hd: 2.05, h: 1.9, box: true });
+        else obstacles.push({ x: s[0], z: s[1], r: 2.2, hw: 2.05, hd: 0.93, h: 1.9, box: true });
       });
       bodiesIM.instanceMatrix.needsUpdate = true; cabinsIM.instanceMatrix.needsUpdate = true;
       if (bodiesIM.instanceColor) bodiesIM.instanceColor.needsUpdate = true;
@@ -10359,7 +10368,8 @@ const CamCtl = {
     const d = Input.consumeLook();
     const s = 0.0021 * G.settings.sens;
     this.yaw -= d.x * s;
-    this.pitch = clamp(this.pitch + d.y * s, -0.55, 1.15);
+    this.pitch += d.y * s;   // v5.2: NO pitch clamp — full vertical rotation; the ground floor
+                             // (pos.y >= 0.45) still keeps the orbit out of the pavement
     const z = Input.consumeZoom();
     this.dist = clamp(this.dist + z * 0.7, 2.6, 9.5);
     const target = _v1.set(G.me.pos.x, G.me.pos.y + 1.55, G.me.pos.z);
@@ -10430,13 +10440,12 @@ const CamCtl = {
       const t = (planeY - o.y) / dir.y;
       if (t > 0.5 && t < maxDist) return out.copy(o).addScaledVector(dir, t);
     }
-    // FLAT-BODY FALLBACK (aim fix): no victim and a level/up ray used to return
-    // a point at CAMERA height — a flame-kick lance spawning at the foot then
-    // climbed past everyone's head ("goes over the aim"). Cap it at body height;
-    // aiming up at a levitating enemy still works (the victim branch catches them)
-    out.copy(o).addScaledVector(dir, maxDist * 0.75);
-    out.y = Math.min(out.y, (G.me ? G.me.pos.y : 0) + 1.15);
-    return out;
+    // v5.2 RAY FALLBACK: no victim → the point RIDES the aim ray at every
+    // vertical angle. The old body-height clamp bent steep-up aims flat so
+    // projectiles never matched the crosshair past ~30° of pitch; now the
+    // trajectory IS the camera ray, up or down. The victim branch above still
+    // snaps onto any bender the ray touches.
+    return out.copy(o).addScaledVector(dir, maxDist * 0.75);
   },
   // flat aim direction from the aim point (used by kick/inferno facing)
   aimDirFlat(out) {
@@ -10713,13 +10722,14 @@ class Entity {
     this.yaw = Math.atan2(dir.x, dir.z);
     if (kind === 'fireball') {
       const origin = this.handWorld('leftHand', _v4).clone();
-      // convergent aim: fire from the hand EXACTLY at the crosshair / tap point —
-      // no lift, no arc (projectiles fly straight), so it hits precisely where
-      // the player is aiming (aim fix)
+      // v5.2 TRAJECTORY = THE CAMERA RAY: the projectile flies parallel to the
+      // view direction through the crosshair / tap point — correct at EVERY
+      // vertical angle (the old hand→point vector bent flat on steep aims).
+      // Bots keep the convergent vector: they aim at a world point, not a camera.
       const target = aimPoint ? aimPoint.clone() : CamCtl.aimTargetPoint(_v2).clone();
-      // measure the distance FIRST — sub() below mutates target into the direction
+      // measure the distance FIRST (drives the die-at-the-point lifetime)
       const dist = origin.distanceTo(target);
-      const dir = target.sub(origin).normalize();
+      const dir = this.local ? CamCtl.aimDir3(_v1).clone() : target.sub(origin).normalize();
       const dmg = Math.round(CFG.FB_DMG * c);
       // exact aim: the fireball dies the instant it reaches the aimed point
       const gs = target.y < 0.4;
@@ -10790,7 +10800,7 @@ class Entity {
     const dist = origin.distanceTo(target);
     const gs = target.y < 0.4;
     const life = Math.min(CFG.FB_LIFE, dist / 34 + (gs ? 0 : 0.04));
-    const dir = target.sub(origin).normalize();
+    const dir = this.local ? CamCtl.aimDir3(_v1).clone() : target.sub(origin).normalize();   // v5.2: trajectory = the camera ray
     const dmg = Math.round(CFG.KICK_DMG * c);
     const fb = VFX.spawnFireball(this.id, origin, dir, { pid: uid(), dmg, streak: true, c, life, gs });
     fb.ownerTeam = this.team;
@@ -10975,7 +10985,7 @@ class Entity {
     const dist = origin.distanceTo(target);
     const gs = target.y < 0.4;
     const life = Math.min(CFG.GUST_LIFE, dist / CFG.GUST_SPEED + (gs ? 0 : 0.04));
-    const dir = target.sub(origin).normalize();
+    const dir = this.local ? CamCtl.aimDir3(_v1).clone() : target.sub(origin).normalize();   // v5.2: trajectory = the camera ray
     const fb = VFX.spawnFireball(this.id, origin, dir, {
       pid: uid(), dmg: CFG.GUST_DMG, air: true, kind: 'gust', speed: CFG.GUST_SPEED,
       radius: CFG.GUST_RADIUS, life, gs, colLv: CFG.GUST_COL,
@@ -11010,7 +11020,7 @@ class Entity {
     const dist = origin.distanceTo(aim);
     const gs = aim.y < 0.4;
     const life = Math.min(CFG.CYC_LIFE, dist / CFG.CYC_SPEED + (gs ? 0 : 0.04));
-    const dir = aim.sub(origin).normalize();
+    const dir = this.local ? CamCtl.aimDir3(_v1).clone() : aim.sub(origin).normalize();   // v5.2: trajectory = the camera ray at the strike moment
     const fb = VFX.spawnFireball(this.id, origin, dir, {
       pid: uid(), dmg: CFG.CYC_DMG, air: true, kind: 'cyclone', speed: CFG.CYC_SPEED,
       radius: CFG.CYC_RADIUS, life, gs, colLv: CFG.CYC_COL,
@@ -11592,6 +11602,9 @@ class Entity {
   // ring edge and deals no damage.
   lightningStrikeAt(origin, c = 1, aimPoint) {
     const target = aimPoint ? aimPoint.clone() : CamCtl.aimTargetPoint(_v2, CFG.LT_RANGE).clone();
+    // v5.2: the bolt blasts near the GROUND — an up-aim keeps the strike at body
+    // height (blast radius is horizontal, so nothing else changes)
+    if (!aimPoint) target.y = Math.min(target.y, this.pos.y + 1.15);
     // standing earth walls are solid for the bolt too — the SAME collision physics
     // as every projectile (the wall and the strike share level 3): a hostile wall
     // cancels the bolt on its face and shatters; the caster's own wall passes.
@@ -11704,7 +11717,7 @@ class Entity {
     const dist = origin.distanceTo(target);
     const gs = target.y < 0.4;
     const life = Math.min(CFG.WB_LIFE, dist / CFG.WB_SPEED + (gs ? 0 : 0.04));
-    const dir = target.sub(origin).normalize();
+    const dir = this.local ? CamCtl.aimDir3(_v1).clone() : target.sub(origin).normalize();   // v5.2: trajectory = the camera ray
     const fb = VFX.spawnFireball(this.id, origin, dir, {
       pid: uid(), dmg: CFG.WB_DMG, water: true, kind: 'waterball', speed: CFG.WB_SPEED,
       radius: CFG.WB_RADIUS, life, gs, colLv: CFG.WB_COL,
@@ -12240,9 +12253,11 @@ class Entity {
     }
     if (kind === 'frostproj' && fromPos) VFX.limbFrost(this, fromPos);
     // STUNNED: the discharge stuns everyone it catches
-    // v5.0 ELECTRIC STANDARD: discharge, lightning, blitz, the electric stream
-    // and the lingering shock — ALL of them stun 1 s + shock 3 s at 1 dps
-    if (kind === 'discharge' || kind === 'lightning' || kind === 'blitz' || kind === 'shock'
+    // v5.0 ELECTRIC STANDARD: discharge, lightning, blitz and the electric
+    // stream stun 1 s + shock 3 s at 1 dps — ONCE per hit. v5.2: kind 'shock'
+    // is no longer a trigger (the DoT now ticks as 'shockdot', it must never
+    // re-arm the status or the stun + shock loop forever).
+    if (kind === 'discharge' || kind === 'lightning' || kind === 'blitz'
       || (kind === 'stream' && atk && atk.elem === 'electricity')) this.applyStun(CFG.SHOCK_STUN, fromId);
     // ICE IMPALEMENT: the remote victim runs the spike sequence on their own clock
     if (kind === 'impalehit') { this.startImpale(fromId); }
@@ -12476,7 +12491,10 @@ class Entity {
       }
       if (this._shockAcc >= 1) {
         this._shockAcc -= 1;
-        if (this.alive) this.applyDamage(CFG.SHOCK_DPS, this._stunFrom, 'shock', null);
+        // v5.2: the DoT tick uses 'shockdot' — kind 'shock' matched the stun
+        // trigger below and RE-ARMED the stun + 3 s shock every second, so both
+        // ran forever. 1 s stun + 3 s of 1 dps, then it ends. Period.
+        if (this.alive) this.applyDamage(CFG.SHOCK_DPS, this._stunFrom, 'shockdot', null);
       }
       if ((this._shockT || 0) <= 0 && (this._stunT || 0) <= 0) { this._shockT = 0; VFX.detachStunArcs(this); }
     }
@@ -12517,7 +12535,7 @@ class Entity {
     this.faceAim();
     const origin = this.handWorld('rightHand', new THREE.Vector3()).clone();
     const aim = CamCtl.aimTargetPoint(_v2, 20).clone();
-    const dir = aim.sub(origin).normalize();
+    const dir = this.local ? CamCtl.aimDir3(_v1).clone() : aim.sub(origin).normalize();   // v5.2: trajectory = the camera ray
     const p = VFX.spawnFrostProjectile(this.id, origin, dir, { ownerEnt: this, ownerTeam: this.team });
     this.setState('cast', true);
     this.animator.play('cast', { fade: 0.07, restart: true, upper: true });
@@ -13144,17 +13162,19 @@ class Entity {
       }
       if (o.box) {
         const dx = this.pos.x - o.x, dz = this.pos.z - o.z;
-        const px = Math.abs(dx) - (o.hw + 0.45), pz = Math.abs(dz) - (o.hd + 0.45);
+        // v5.2: the push margin is the body capsule (0.32) — bodies stop AT the
+        // visible face instead of floating 0.13 m short of every wall
+        const px = Math.abs(dx) - (o.hw + 0.32), pz = Math.abs(dz) - (o.hd + 0.32);
         if (px < 0 && pz < 0) {
           // inside the expanded box — push out along the shallowest axis
-          if (px > pz) this.pos.x = o.x + (dx >= 0 ? 1 : -1) * (o.hw + 0.45);
-          else this.pos.z = o.z + (dz >= 0 ? 1 : -1) * (o.hd + 0.45);
+          if (px > pz) this.pos.x = o.x + (dx >= 0 ? 1 : -1) * (o.hw + 0.32);
+          else this.pos.z = o.z + (dz >= 0 ? 1 : -1) * (o.hd + 0.32);
         }
       } else {
         const dx = this.pos.x - o.x, dz = this.pos.z - o.z;
         const d = Math.hypot(dx, dz);
-        if (d < o.r + 0.45 && d > 0.001) {
-          const push = (o.r + 0.45 - d) / d;
+        if (d < o.r + 0.32 && d > 0.001) {
+          const push = (o.r + 0.32 - d) / d;
           this.pos.x += dx * push; this.pos.z += dz * push;
         }
       }
@@ -14399,6 +14419,8 @@ const UI = {
       'ab-c': water || (!earth && !water && !air && !electro),
       'ab-g': !earth,
       'ab-e': true,
+      // v5.2: FLIGHT is Fire & Air only (fire = the else branch of every check)
+      'ab-h': !earth && !water && !electro && !ice,
     };
     for (const [id, on] of Object.entries(show)) { const el = $(id); if (el) el.style.display = on ? '' : 'none'; }
     // TOUCH TRAY mirrors the desktop HUD exactly (this is where the mobile
@@ -14412,6 +14434,7 @@ const UI = {
       'tb-x': !air, 'tb-z': earth,
       'tb-c': water || (!earth && !water && !air && !electro),
       'tb-g': !earth, 'tb-e': true,
+      'tb-fly': !earth && !water && !electro && !ice,   // v5.2: FLY — Fire & Air only
     };
     for (const [id, on] of Object.entries(tbShow)) { const el = $(id); if (el) el.style.display = (on && G.touch) ? '' : 'none'; }
     // the THROW button only exists while my bubble is holding someone
@@ -14780,6 +14803,17 @@ const UI = {
       if (ic) ic.innerHTML = ico && AB_ICONS[ico] ? AB_ICONS[ico] : '';
     }
   },
+  // v5.2 — TOP-RIGHT PAUSE + CHAT CLUSTER: wired ONCE at boot for every
+  // device (PC included). It used to live in the touch-only wiring, so on PC
+  // the buttons had no handlers at all; on mobile the full-screen look-zone
+  // layer sat above them (fixed by raising #hud above #touch-ui in CSS).
+  wireTopbar() {
+    if (this._topWired) return;
+    this._topWired = true;
+    const wire = (id, fn) => { const el = $(id); if (!el) return; el.addEventListener('pointerdown', (e) => { e.preventDefault(); fn(); }); };
+    wire('tb-pause', () => Game.onPauseKey());
+    wire('tb-chat', () => { if (typeof SFX !== 'undefined') SFX.uiClick(); Chat.toggle(); });
+  },
   applyTouchMode() {
     if (typeof Chat !== 'undefined' && Chat.showBtn) Chat.showBtn(false);   // v5.0: the old text CHAT button is replaced by the top-right bubble button
     // BOTH directions now: touch mode adds the touch UI, PC mode takes it back
@@ -14873,6 +14907,8 @@ const UI = {
     bind('tb-v', () => Game.onMobileAbility('levitate'));
     // G — ELEMENT STREAM: a valve, not an aimed cast — tap toggles it at once
     bind('tb-g', () => { G.mobileArmed = null; UI.setArmed(null); Game.onAbility('stream'); });
+    // H — FLIGHT (v5.2): the same toggle as the keyboard key; Fire & Air only
+    bind('tb-fly', () => Game.onFlightKey());
     // THROW button: HOLD to charge a bigger fling — release throws. The R and Q
     // buttons do the same when the bubble is live, so they release on lift too.
     const tbT = $('tb-throw');
@@ -14890,8 +14926,9 @@ const UI = {
       el.addEventListener('pointerup', tbRel2);
       el.addEventListener('pointercancel', tbRel2);
     }
-    bind('tb-pause', () => Game.onPauseKey());
-    bind('tb-chat', () => { if (typeof SFX !== 'undefined') SFX.uiClick(); Chat.toggle(); });
+    // v5.2: the top-right pause + chat cluster is wired in UI.wireTopbar()
+    // (called once from initMenus) — binding it here meant a pure-PC session
+    // never ran this code, so the buttons were dead on PC
     this._touchWired = true;
   },
 
@@ -15259,6 +15296,7 @@ const UI = {
     };
     Voice.init();
     Chat.init();
+    this.wireTopbar();   // v5.2: pause + chat buttons work on PC AND mobile
 
     // element cards
     document.querySelectorAll('.ecard').forEach((c) => {
@@ -15316,6 +15354,7 @@ const UI = {
     if ($('ab-v')) $('ab-v').onclick = () => Game.onAbility('levitate');
     if ($('ab-c')) $('ab-c').onclick = () => Game.onAbility('spikes');    // fire trail / water spikes
     if ($('ab-g')) $('ab-g').onclick = () => Game.onAbility('stream');
+    if ($('ab-h')) $('ab-h').onclick = () => { SFX.uiClick(); Game.onFlightKey(); };   // v5.2: FLIGHT toggle (H)
 
     // character creator + manager wiring
     $('btn-avaturn-close').onclick = () => { SFX.uiClick(); this.closeAvaturn(); };
@@ -19221,8 +19260,8 @@ const Cloud = {
   };
   const wire = () => {
     const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
-    on('btn-language', () => { try { SFX.uiClick(); } catch (e) {} buildLangs('lang-grid'); buildLangs('set-lang-grid'); if (typeof UI !== 'undefined') UI.showScreen('language'); });
-    on('btn-language-close', () => { if (typeof UI !== 'undefined') UI.showScreen('menu'); });
+    // v5.2: the old menu LANGUAGE button (+ its screen) is gone — the Settings
+    // language grid (set-lang-grid) is the one and only language picker now
     // the menu account chip opens SETTINGS — the profile lives there
     on('menu-account-chip', () => { try { SFX.uiClick(); } catch (e) {} Cloud.refreshUI(); if (typeof UI !== 'undefined') { UI._settingsFrom = 'menu'; UI.showScreen('settings'); } });
     on('btn-auth-login', () => Cloud.auth('login'));
