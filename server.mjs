@@ -916,7 +916,6 @@ async function route(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') { json(res, 405, { error: 'method not allowed' }); return; }
 
   if (p === '/' || p === '/index.html') return serveGame(req, res);
-  if (p.startsWith('/assets/')) return serveAsset(req, res, p);
   if (p === '/healthz') return json(res, 200, { ok: true, storage: await storageState(), map: publicState() });
   if (p === '/api/servers') return json(res, 200, serversPublicState());
   if (p === '/api/join-random') return json(res, 200, joinRandomRoom());
@@ -925,34 +924,6 @@ async function route(req, res) {
   if (p === '/map') { res.writeHead(302, { Location: `/map/${GLB_NAME}` }); res.end(); return; }
   if (p === `/map/${MAP_NAME}` || p === `/map/${GLB_NAME}`) return serveMap(req, res);
   json(res, 404, { error: 'not found', endpoints: { game: '/', map: `/map/${GLB_NAME}`, status: '/api/map/status' } });
-}
-
-// ─── static game assets (/assets/**) ──────────────────────────────────────────
-// v6.0: the Tokyo public map, the three arena maps and the citizen NPC pack all
-// live as glTF folders under ./assets next to index.html. Served with long-ish
-// cache headers (they only change on a deploy) and an open CORS policy so any
-// origin that hosts the client can still pull its maps from this server.
-const ASSET_MIME = {
-  '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream', '.glb': 'model/gltf-binary',
-  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
-  '.ktx2': 'image/ktx2', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8',
-};
-function serveAsset(req, res, p) {
-  const rel = p.replace(/^\/assets\//, '').replace(/\.\./g, '');
-  const fp = path.join(process.cwd(), 'assets', rel);
-  stat(fp).then((st) => {
-    if (!st.isFile()) { json(res, 404, { error: 'asset not found' }); return; }
-    const ext = path.extname(fp).toLowerCase();
-    res.writeHead(200, {
-      'Content-Type': ASSET_MIME[ext] || 'application/octet-stream',
-      'Content-Length': st.size,
-      'Cache-Control': 'public, max-age=1800',
-      'Access-Control-Allow-Origin': '*',
-      'Accept-Ranges': 'none',
-    });
-    if (req.method === 'HEAD') { res.end(); return; }
-    createReadStream(fp).pipe(res);
-  }).catch(() => json(res, 404, { error: 'asset not found' }));
 }
 
 // ─── client hot-patch layer ────────────────────────────────────────────────────
@@ -1162,7 +1133,6 @@ async function serveMap(req, res) {
 const PUB_ROOM_COUNT = 8;
 const PUB_ROOM_CAP = 18;
 const PUB_BO = 7;                       // score resets before "match end" — rooms never close
-const CITIZEN_COUNT = 6;                // v6.0: passive citizen NPCs that live in every public room
 const WS_MAX_FRAME = 512 * 1024;        // avatar chunks ride in ~64 KB publishes
 const MAX_SUBS_PER_CONN = 2;
 const MAX_SUBS_PER_TOPIC = PUB_ROOM_CAP + 8;
@@ -1175,7 +1145,7 @@ const wsConns = new Set();
 for (let i = 1; i <= PUB_ROOM_COUNT; i++) {
   const id = 'city-' + String(i).padStart(2, '0');
   const topic = 'elem-v1/r/' + id;
-  const room = { id, topic, name: 'Tokyo ' + String(i).padStart(2, '0'),
+  const room = { id, topic, name: 'Modern City ' + String(i).padStart(2, '0'),
     players: new Map(), orderSeq: 0, botSeq: 0 };
   rooms.set(id, room);
   PUB_TOPICS.set(topic, room);
@@ -1191,7 +1161,7 @@ function createRoom() {
   const n = ++roomSeq;
   const id = 'city-' + String(n).padStart(2, '0');
   const topic = 'elem-v1/r/' + id;
-  const room = { id, topic, name: 'Tokyo ' + String(n).padStart(2, '0'),
+  const room = { id, topic, name: 'Modern City ' + String(n).padStart(2, '0'),
     players: new Map(), orderSeq: 0, botSeq: 0 };
   rooms.set(id, room);
   PUB_TOPICS.set(topic, room);
@@ -1214,7 +1184,7 @@ function serversPublicState() {
     const humans = [...room.players.values()].filter((p) => !p.bot).length;
     servers.push({ id: room.id, name: room.name, players: humans,
       roster: room.players.size, cap: PUB_ROOM_CAP, full: room.players.size >= PUB_ROOM_CAP,
-      map: 'Tokyo (cloud)', region: 'this server' });
+      map: 'Modern City (cloud)', region: 'this server' });
   }
   return { servers, ts: Date.now() };
 }
@@ -1515,26 +1485,19 @@ function roomEmit(room) {
   // 1) humans: balanced teams by join order (A, B, A, B …)
   const humans = [...room.players.values()].filter((p) => !p.bot).sort((a, b) => a.order - b.order);
   humans.forEach((p, i) => { p.team = i % 2; });
-  // 2) CITIZENS (v6.0): every public room keeps SIX citizen NPCs. They wander
-  //    Tokyo, NEVER attack first, and fight back only against whoever hit them.
-  //    Each carries a citizen-pack skin (0..13) so all the uploaded models show
-  //    up across the city. They leave when the last human does.
+  // 2) drones: keep a lone bender company; removed as soon as rooms fill with humans
   const bots = [...room.players.values()].filter((p) => p.bot);
-  if (humans.length === 0) {
+  if (humans.length >= 2 || humans.length === 0) {
     for (const b of bots) room.players.delete(b.id);
   } else {
-    while (bots.length < CITIZEN_COUNT) {
+    const bot = bots[0];
+    if (!bot) {
       const id = 'drone-' + room.id + '-' + (++room.botSeq);
-      const citizen = { id, name: 'Citizen ' + String(room.botSeq).padStart(2, '0'),
-        bot: true, team: -1, botElem: 'random', botDiff: 2, passive: true,
-        skin: room.botSeq % 14, avatar: null,
-        order: room.orderSeq++, lastSeen: Date.now() };
-      room.players.set(id, citizen);
-      bots.push(citizen);
-    }
-    while (bots.length > CITIZEN_COUNT) {
-      const gone = bots.pop();
-      if (gone) room.players.delete(gone.id);
+      room.players.set(id, { id, name: 'CITY DRONE ' + String(room.botSeq).padStart(2, '0'),
+        bot: true, team: 1 - humans[0].team, botElem: 'random', botDiff: 2, avatar: null,
+        order: room.orderSeq++, lastSeen: Date.now() });
+    } else {
+      bot.team = 1 - humans[0].team;
     }
   }
   // 3) the "brain" = earliest human still PRESENT — it simulates drones and
@@ -1543,7 +1506,6 @@ function roomEmit(room) {
   const roster = [...room.players.values()].sort((a, b) => a.order - b.order)
     .map((p) => ({ id: p.id, name: p.name, team: p.team, bot: !!p.bot,
       botElem: p.botElem || 'random', botDiff: p.botDiff || 2, avatar: p.avatar || null,
-      passive: !!p.passive, skin: (p.skin != null) ? p.skin : null,
       elem: p.elem || null, rc: !!p.rc }));
   const hostId = humans.length ? (humans.find((h) => !h.rc) || humans[0]).id : '';
   const lobby = { hostId, players: roster, mode: Math.max(2, roster.length), bo: PUB_BO,
