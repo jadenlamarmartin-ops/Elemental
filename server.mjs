@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // ═══════════════════════════════════════════════════════════════════════════════
-//  ELEMENTAL — multiplayer game server (v6.2)
+//  ELEMENTAL — multiplayer game server with cloud-sourced city map
 // ───────────────────────────────────────────────────────────────────────────────
-//  • Serves the game client (index.html) at / and the whole asset library
-//    (Tokyo public world, the three arena maps, the citizen pack, the water
-//    sword) from ./assets — every map is ONE optimized .glb per folder.
-//  • The old 548 MB Modern City download/conversion pipeline is RETIRED: the
-//    startup fetch only runs when explicitly re-enabled with MAP_PRELOAD=1
-//    (legacy deployments). The /map/ endpoints keep answering for old clients
-//    only if a converted file already sits in ./cache.
+//  • On startup, dynamically fetches the Modern City map (GLTF, ~548 MB) from
+//    the GitHub release below into ./cache/ — resumable (Range), SHA-256
+//    verified, retried with backoff. The game stays playable while it runs.
+//  • CONVERTS the map into a binary .glb once (streaming, low-memory): the
+//    JSON .gltf embeds everything as base64 and browsers cannot parse it —
+//    the >500 MB string + JSON.parse spikes killed the tab and the Modern City
+//    "never loaded". Both /map/Modern.City.Map.glb and the legacy
+//    /map/Modern.City.Map.gltf URL serve whichever binary is ready.
 //  • Serves the game client HTML at / so every player boots from this origin.
 //    A CLIENT HOT-PATCH LAYER (client-patch.diff, verified hunks) applies the
 //    client fixes as the file is served — every player boots from this origin,
@@ -69,10 +70,7 @@ const CACHE_DIR = path.resolve(process.env.CACHE_DIR || path.join(HERE, 'cache')
 const MAP_PATH = path.join(CACHE_DIR, MAP_NAME);
 const PART_PATH = MAP_PATH + '.part';                // in-flight download (resumable)
 const SIDECAR_PATH = MAP_PATH + '.sha256';           // "<sha256>  <size>" of a verified cache
-// v6.1: the old Modern City download is DEAD - the client loads Tokyo from
-// /assets like every other map. The startup fetch only runs when explicitly
-// re-enabled with MAP_PRELOAD=1 (legacy deployments).
-const PRELOAD = process.env.MAP_PRELOAD === '1';
+const PRELOAD = process.env.MAP_PRELOAD !== '0';
 
 // ── the browser-friendly GLB twin ──
 // The GitHub asset is a ~548 MB JSON .gltf with EVERYTHING (vertex buffers,
@@ -919,7 +917,6 @@ async function route(req, res) {
 
   if (p === '/' || p === '/index.html') return serveGame(req, res);
   if (p.startsWith('/assets/')) return serveAsset(req, res, p);
-  if (p === '/favicon.ico') { res.writeHead(204); res.end(); return; }   // no favicon → no console 404 noise
   if (p === '/healthz') return json(res, 200, { ok: true, storage: await storageState(), map: publicState() });
   if (p === '/api/servers') return json(res, 200, serversPublicState());
   if (p === '/api/join-random') return json(res, 200, joinRandomRoom());
@@ -949,7 +946,7 @@ function serveAsset(req, res, p) {
     res.writeHead(200, {
       'Content-Type': ASSET_MIME[ext] || 'application/octet-stream',
       'Content-Length': st.size,
-      'Cache-Control': /\.(glb|bin)$/i.test(ext) ? 'public, max-age=86400' : 'public, max-age=1800',
+      'Cache-Control': 'public, max-age=1800',
       'Access-Control-Allow-Origin': '*',
       'Accept-Ranges': 'none',
     });
@@ -1165,7 +1162,7 @@ async function serveMap(req, res) {
 const PUB_ROOM_COUNT = 8;
 const PUB_ROOM_CAP = 18;
 const PUB_BO = 7;                       // score resets before "match end" — rooms never close
-const CITIZEN_COUNT = 14;               // v6.2: one citizen per uploaded skin — all 14 models walk the city
+const CITIZEN_COUNT = 6;                // v6.0: passive citizen NPCs that live in every public room
 const WS_MAX_FRAME = 512 * 1024;        // avatar chunks ride in ~64 KB publishes
 const MAX_SUBS_PER_CONN = 2;
 const MAX_SUBS_PER_TOPIC = PUB_ROOM_CAP + 8;
@@ -1468,7 +1465,7 @@ function roomSniff(st, topic, payloadStr) {
           st.roomId = target.id;
           st.playerId = m.id;
           target.players.set(m.id, { id: m.id, name: String(m.name || 'Bender').slice(0, 14),
-            skin: Number.isInteger(m.skin) ? (m.skin % 14) : null, bot: false, team: null,
+            avatar: typeof m.avatar === 'string' ? m.avatar : null, bot: false, team: null,
             elem: typeof m.elem === 'string' ? m.elem.slice(0, 16) : null,
             order: target.orderSeq++, lastSeen: Date.now(), rc: 0 });
           wsSend(st, wsEncode(2, mqttPublishFrame(topic, JSON.stringify({ t: 'reassign', room: target.id, name: target.name }))));
@@ -1480,13 +1477,13 @@ function roomSniff(st, topic, payloadStr) {
         return;                                           // explicit pick on a full room — inform + relay only
       }
       room.players.set(m.id, { id: m.id, name: String(m.name || 'Bender').slice(0, 14),
-        skin: Number.isInteger(m.skin) ? (m.skin % 14) : null, bot: false, team: null,
+        avatar: typeof m.avatar === 'string' ? m.avatar : null, bot: false, team: null,
         elem: typeof m.elem === 'string' ? m.elem.slice(0, 16) : null,
         order: room.orderSeq++, lastSeen: Date.now(), rc: 0 });
       log(`[room] ${room.name}: +${String(m.name || m.id).slice(0, 14)} (${room.players.size} in room)`);
     } else {
       known.name = String(m.name || known.name).slice(0, 14);
-      if (Number.isInteger(m.skin)) known.skin = m.skin % 14;
+      if (typeof m.avatar === 'string' && m.avatar) known.avatar = m.avatar;
       if (typeof m.elem === 'string' && m.elem) known.elem = m.elem.slice(0, 16);
       known.lastSeen = Date.now();
       if (known.rc) {
@@ -1530,7 +1527,7 @@ function roomEmit(room) {
       const id = 'drone-' + room.id + '-' + (++room.botSeq);
       const citizen = { id, name: 'Citizen ' + String(room.botSeq).padStart(2, '0'),
         bot: true, team: -1, botElem: 'random', botDiff: 2, passive: true,
-        skin: (room.botSeq - 1) % 14,
+        skin: room.botSeq % 14, avatar: null,
         order: room.orderSeq++, lastSeen: Date.now() };
       room.players.set(id, citizen);
       bots.push(citizen);
@@ -1545,9 +1542,8 @@ function roomEmit(room) {
   //    reconnect-grace (rc) never become the brain: their socket is gone.
   const roster = [...room.players.values()].sort((a, b) => a.order - b.order)
     .map((p) => ({ id: p.id, name: p.name, team: p.team, bot: !!p.bot,
-      botElem: p.botElem || 'random', botDiff: p.botDiff || 2,
-      skin: (p.skin != null) ? (p.skin % 14) : null,
-      passive: !!p.passive,
+      botElem: p.botElem || 'random', botDiff: p.botDiff || 2, avatar: p.avatar || null,
+      passive: !!p.passive, skin: (p.skin != null) ? p.skin : null,
       elem: p.elem || null, rc: !!p.rc }));
   const hostId = humans.length ? (humans.find((h) => !h.rc) || humans[0]).id : '';
   const lobby = { hostId, players: roster, mode: Math.max(2, roster.length), bo: PUB_BO,
@@ -1661,8 +1657,8 @@ server.listen(PORT, HOST, () => {
   log(`   storage guard: writes blocked when free space drops below ${fmtBytes(STORAGE_RESERVE_BYTES)} (STORAGE_RESERVE_MB) — /api/storage`);
   if (!CLIENT_HTML) logErr('   ⚠ no game client HTML found — drop index.html next to server.mjs or set CLIENT_HTML');
   log('─────────────────────────────────────────────────────────────');
-  if (PRELOAD) runEnsure();                            // legacy mode: fetch the old city on startup
-  else log('ap] legacy map download OFF (v6.1 default) - the client loads Tokyo from /assets; set MAP_PRELOAD=1 to re-enable');
+  if (PRELOAD) runEnsure();                            // fetch the map on startup
+  else log('[map] MAP_PRELOAD=0 — startup download skipped (serve endpoints stay 503)');
 });
 
 function shutdownNow(sig) {
