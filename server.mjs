@@ -923,6 +923,7 @@ async function route(req, res) {
   if (p === '/api/storage') return json(res, 200, await storageState());
   if (p === '/map') { res.writeHead(302, { Location: `/map/${GLB_NAME}` }); res.end(); return; }
   if (p === `/map/${MAP_NAME}` || p === `/map/${GLB_NAME}`) return serveMap(req, res);
+  if (p.startsWith('/assets/')) return serveAsset(req, res, p);
   json(res, 404, { error: 'not found', endpoints: { game: '/', map: `/map/${GLB_NAME}`, status: '/api/map/status' } });
 }
 
@@ -1117,6 +1118,48 @@ async function serveMap(req, res) {
   if (req.method === 'HEAD') { res.end(); return; }
   const rs = createReadStream(filePath).on('error', () => res.destroy());
   rs.pipe(res);
+}
+
+// ─── static game assets (Blender city kit, textures) ───────────────────────────
+// Serves files from ./assets with range support + caching. The requested path is
+// resolved and confined to the assets directory so ../ traversal can never read
+// server.mjs, the cache, or anything else on disk.
+const ASSETS_DIR = path.join(HERE, 'assets');
+const ASSET_MIME = {
+  '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+  '.ktx2': 'image/ktx2', '.json': 'application/json', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg',
+};
+async function serveAsset(req, res, pathname) {
+  let rel;
+  try { rel = decodeURIComponent(pathname.slice('/assets/'.length)); }
+  catch { json(res, 400, { error: 'bad path' }); return; }
+  const filePath = path.resolve(ASSETS_DIR, rel);
+  if (filePath !== ASSETS_DIR && !filePath.startsWith(ASSETS_DIR + path.sep)) { json(res, 403, { error: 'forbidden' }); return; }
+  const st = await safeStat(filePath);
+  if (!st || !st.isFile() || st.size <= 0) { json(res, 404, { error: 'asset not found' }); return; }
+  const ext = path.extname(filePath).toLowerCase();
+  const etag = `"${path.basename(filePath)}-${st.size.toString(16)}-${Number(st.mtimeMs).toString(16)}"`;
+  if (req.headers['if-none-match'] === etag) { res.writeHead(304, { ETag: etag }); res.end(); return; }
+  const base = {
+    'Content-Type': ASSET_MIME[ext] || 'application/octet-stream',
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': 'public, max-age=86400',
+    ETag: etag,
+    'Last-Modified': st.mtime.toUTCString(),
+  };
+  const range = parseRange(req.headers.range, st.size);
+  if (range === 'invalid') { res.writeHead(416, { 'Content-Range': `bytes */${st.size}`, 'Accept-Ranges': 'bytes' }); res.end(); return; }
+  if (range) {
+    const { start, end } = range;
+    res.writeHead(206, { ...base, 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Content-Length': end - start + 1 });
+    if (req.method === 'HEAD') { res.end(); return; }
+    createReadStream(filePath, { start, end }).on('error', () => res.destroy()).pipe(res);
+    return;
+  }
+  res.writeHead(200, { ...base, 'Content-Length': st.size });
+  if (req.method === 'HEAD') { res.end(); return; }
+  createReadStream(filePath).on('error', () => res.destroy()).pipe(res);
 }
 
 

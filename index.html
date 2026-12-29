@@ -1820,6 +1820,25 @@ const Fracture = {
         t: 0, life: rand(5.5, 8) });
     }
   },
+  // v6.0: colored rigid chunks for PROP destruction (cars, benches, trees…)
+  chunks(x, y, z, n, colors, power = 1) {
+    if (!this._geo) this._geo = new THREE.BoxGeometry(1, 1, 1);
+    const mats = colors.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, metalness: 0.08 }));
+    n = Math.min(n, this.MAX - this.list.length);
+    for (let i = 0; i < n; i++) {
+      const s = rand(0.14, 0.42) * (0.8 + power * 0.3);
+      const m = new THREE.Mesh(this._geo, mats[(Math.random() * mats.length) | 0]);
+      m.scale.set(s, s * rand(0.6, 1.3), s);
+      m.position.set(x + rand(-0.4, 0.4), y + rand(0, 0.6), z + rand(-0.4, 0.4));
+      m.rotation.set(rand(TAU), rand(TAU), rand(TAU));
+      G.scene.add(m);
+      const a = rand(TAU), push = rand(2, 5.5) * (0.7 + power * 0.4);
+      this.list.push({ mesh: m, half: s * 0.5,
+        vel: new THREE.Vector3(Math.cos(a) * push, rand(2.5, 6), Math.sin(a) * push),
+        av: new THREE.Vector3(rand(-8, 8), rand(-8, 8), rand(-8, 8)),
+        t: 0, life: rand(4.5, 7) });
+    }
+  },
   update(dt) {
     for (let i = Fracture.list.length - 1; i >= 0; i--) {
       const d = Fracture.list[i];
@@ -1838,6 +1857,89 @@ const Fracture = {
         if (Math.abs(d.vel.y) > 1.6) { d.vel.y *= -0.36; d.vel.x *= 0.7; d.vel.z *= 0.7; d.av.multiplyScalar(0.55); }
         else { d.vel.set(0, 0, 0); d.av.multiplyScalar(Math.max(0, 1 - 4 * dt)); }
       }
+    }
+  },
+};
+
+// ─── v6.0 LAKE: shared geometry lookup for swim physics, traffic and FX ──────
+const Lake = {
+  get() { return (G.world && G.world.lake) || null; },
+  norm(x, z) {
+    const L = this.get(); if (!L) return 9;
+    const dx = (x - L.x) / L.rx, dz = (z - L.z) / L.rz;
+    return Math.sqrt(dx * dx + dz * dz);
+  },
+  // the sandy bank slopes from the shore (n=0.97) down to the bed (n≤0.72)
+  bedY(x, z) {
+    const L = this.get(); if (!L) return 0;
+    const n = this.norm(x, z);
+    return n >= 0.97 ? 0 : L.bed * clamp((0.97 - n) / 0.25, 0, 1);
+  },
+  deep(x, z) { const L = this.get(); return !!L && this.norm(x, z) < 0.8; },
+};
+
+// ─── v6.0 WATER FX: expanding ripple rings, splashes, hydrant geysers ────────
+const WaterFX = {
+  ripples: [], MAX: 46, _geo: null, _mat: null,
+  jets: [],
+  reset() {
+    for (const r of this.ripples) G.scene.remove(r.mesh);
+    this.ripples.length = 0; this.jets.length = 0;
+  },
+  _boot() {
+    if (!this._geo) {
+      this._geo = new THREE.RingGeometry(0.82, 1, 32);
+      this._mat = new THREE.MeshBasicMaterial({ color: 0xcfeef7, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false });
+    }
+  },
+  ripple(x, z, size = 1, alpha = 0.45) {
+    const L = Lake.get(); if (!L || this.ripples.length >= this.MAX) return;
+    this._boot();
+    const m = new THREE.Mesh(this._geo, this._mat.clone());
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, L.level + 0.03, z);
+    m.scale.setScalar(0.3 * size);
+    G.scene.add(m);
+    this.ripples.push({ mesh: m, t: 0, life: 1.15, size, alpha });
+  },
+  splash(p, power = 1) {
+    const L = Lake.get();
+    const y = L ? L.level : (p.y || 0);
+    VFX.splashBurst({ x: p.x, y, z: p.z }, power);
+    this.ripple(p.x, p.z, 1.5 * power, 0.55);
+    this.ripple(p.x, p.z, 0.8 * power, 0.4);
+    if (typeof SFX !== 'undefined' && SFX.splash) SFX.splash({ x: p.x, y, z: p.z }, power);
+  },
+  // a broken hydrant throws a geyser for a few seconds — a live WATER SOURCE
+  jet(x, z, dur = 7) {
+    this.jets.push({ x, z, t: 0, dur, acc: 0 });
+  },
+  update(dt) {
+    const L = Lake.get();
+    for (let i = this.ripples.length - 1; i >= 0; i--) {
+      const r = this.ripples[i];
+      r.t += dt;
+      const k = r.t / r.life;
+      if (k >= 1) { G.scene.remove(r.mesh); r.mesh.material.dispose(); this.ripples.splice(i, 1); continue; }
+      r.mesh.scale.setScalar((0.3 + k * 2.6) * r.size);
+      r.mesh.material.opacity = r.alpha * (1 - k);
+    }
+    for (let i = this.jets.length - 1; i >= 0; i--) {
+      const j = this.jets[i];
+      j.t += dt;
+      if (j.t > j.dur) { this.jets.splice(i, 1); continue; }
+      const fade = j.t > j.dur - 1.5 ? (j.dur - j.t) / 1.5 : 1;
+      j.acc += dt;
+      while (j.acc > 0.03) {
+        j.acc -= 0.03;
+        const n = G.isMobile ? 1 : 2;
+        for (let k = 0; k < n; k++) {
+          VFX.foam({ x: j.x + rand(-0.1, 0.1), y: 0.55, z: j.z + rand(-0.1, 0.1) },
+            { x: rand(-0.9, 0.9), y: rand(6, 9) * fade, z: rand(-0.9, 0.9) },
+            rand(0.5, 0.9), rand(0.12, 0.24), { alpha: 0.6, color: [0.8, 0.92, 1] });
+        }
+      }
+      if (L && Math.random() < dt * 5) this.ripple(j.x + rand(-1, 1), j.z + rand(-1, 1), 0.6, 0.3);
     }
   },
 };
@@ -4040,6 +4142,89 @@ const WARP_SHADER = {
   `,
 };
 
+// ── CINEMATIC GRADE: split-tone + contrast + vignette + fine grain ──────────
+// Runs AFTER OutputPass on display-referred sRGB so the grade behaves like a
+// film LUT: cool teal shadows, warm highlights, a gentle vignette that pulls
+// the eye to the fight, and a whisper of grain so flat skies never band.
+const GRADE_SHADER = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uRes: { value: new THREE.Vector2(1, 1) },
+    uTime: { value: 0 },
+    uVignette: { value: 0.24 },
+    uSat: { value: 1.07 },
+    uContrast: { value: 1.045 },
+    uGrain: { value: 0.018 },
+    uShadow: { value: new THREE.Vector3(0.93, 0.97, 1.06) },   // cool shadows
+    uHigh: { value: new THREE.Vector3(1.05, 1.0, 0.94) },      // warm highlights
+  },
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+  `,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDiffuse;
+    uniform vec2 uRes; uniform float uTime, uVignette, uSat, uContrast, uGrain;
+    uniform vec3 uShadow, uHigh;
+    varying vec2 vUv;
+    void main() {
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      float l = dot(c, vec3(0.299, 0.587, 0.114));
+      c *= mix(uShadow, uHigh, smoothstep(0.0, 1.0, l));   // split tone
+      c = mix(vec3(l), c, uSat);                            // saturation
+      c = (c - 0.5) * uContrast + 0.5;                      // contrast
+      vec2 d = vUv - 0.5;
+      float vig = smoothstep(0.95, 0.32, length(d) * 1.18); // 1 centre → 0 corner
+      c *= mix(1.0, vig, uVignette);
+      float g = fract(sin(dot(vUv * uRes + uTime * 60.0, vec2(12.9898, 78.233))) * 43758.5453);
+      c += (g - 0.5) * uGrain;
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+    }
+  `,
+};
+
+// ── TIME OF DAY: lighting/atmosphere presets (golden hour is the default) ───
+// Each preset retunes the sun, hemisphere fill, sky gradient, fog, bloom and
+// grade tint together so the whole frame shifts mood coherently. The shadow
+// window and PBR env follow the sun direction. Called from settings (E.2).
+const TimeOfDay = {
+  current: 'golden',
+  presets: {
+    golden: { sun: 0xffd9a8, sunI: 3.3, dir: [0.62, 0.55, -0.56], hemiSky: 0xbcd4ee, hemiGnd: 0x8a7355, hemiI: 0.95,
+      top: 0x4f7ec4, mid: 0xd9b98c, bot: 0xf0d1a0, sunCol: 0xffdcae, fog: 0xe6c69a, fogD: 0.0042, bloom: 0.5, exp: 1.06,
+      shadow: [0.93, 0.97, 1.06], high: [1.05, 1.0, 0.94] },
+    noon: { sun: 0xfff3e0, sunI: 3.6, dir: [0.35, 0.85, -0.4], hemiSky: 0xcfe4ff, hemiGnd: 0x9a8a68, hemiI: 1.1,
+      top: 0x3f74c9, mid: 0x9fc0e8, bot: 0xd8e6f2, sunCol: 0xfff6e6, fog: 0xcfe0ee, fogD: 0.0032, bloom: 0.42, exp: 1.05,
+      shadow: [0.95, 0.98, 1.05], high: [1.03, 1.01, 0.97] },
+    dusk: { sun: 0xff9a52, sunI: 2.5, dir: [0.8, 0.22, -0.55], hemiSky: 0x8a93c4, hemiGnd: 0x6e5a48, hemiI: 0.8,
+      top: 0x33406e, mid: 0xc47a5a, bot: 0xf2a866, sunCol: 0xffb066, fog: 0xd8a07a, fogD: 0.005, bloom: 0.62, exp: 1.08,
+      shadow: [0.9, 0.94, 1.08], high: [1.08, 0.98, 0.9] },
+    night: { sun: 0x9fb6e8, sunI: 0.9, dir: [-0.5, 0.6, -0.6], hemiSky: 0x3a4a72, hemiGnd: 0x2a2620, hemiI: 0.55,
+      top: 0x0e1730, mid: 0x243456, bot: 0x3a4a6e, sunCol: 0xcfe0ff, fog: 0x1a2438, fogD: 0.006, bloom: 0.7, exp: 1.12,
+      shadow: [0.86, 0.92, 1.12], high: [0.98, 1.0, 1.06] },
+  },
+  set(name) {
+    const p = this.presets[name]; if (!p) return;
+    this.current = name;
+    const dir = new THREE.Vector3(...p.dir).normalize();
+    if (G.sun) {
+      G.sun.color.setHex(p.sun); G.sun.intensity = p.sunI;
+      G.sun.position.copy(dir).multiplyScalar(70);
+      G._sunDir = dir.clone();
+    }
+    if (G.hemi) { G.hemi.color.setHex(p.hemiSky); G.hemi.groundColor.setHex(p.hemiGnd); G.hemi.intensity = p.hemiI; }
+    if (G.skyMat) {
+      const u = G.skyMat.uniforms;
+      u.top.value.setHex(p.top); u.mid.value.setHex(p.mid); u.bot.value.setHex(p.bot);
+      u.sunCol.value.setHex(p.sunCol); u.sunDir.value.copy(dir);
+    }
+    if (G.scene && G.scene.fog) { G.scene.fog.color.setHex(p.fog); G.scene.fog.density = p.fogD; }
+    if (G.bloomPass) G.bloomPass.strength = p.bloom;
+    if (G.renderer) G.renderer.toneMappingExposure = p.exp;
+    if (G.gradePass) { G.gradePass.uniforms.uShadow.value.set(...p.shadow); G.gradePass.uniforms.uHigh.value.set(...p.high); }
+  },
+};
+
 function initRenderer(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -4072,6 +4257,7 @@ function applyQuality(quality) {
   }
   G.renderer.setSize(innerWidth, innerHeight);
   G.composer && G.composer.setSize(innerWidth, innerHeight);
+  if (G.gradePass) { const db = G.renderer.getDrawingBufferSize(new THREE.Vector2()); G.gradePass.uniforms.uRes.value.copy(db); }
   // low quality drops the dynamic flash/fireball lights (one recompile at settings change only)
   if (typeof VFX !== 'undefined' && VFX.setLightBudget) VFX.setLightBudget(q !== 'low');
 }
@@ -4098,6 +4284,7 @@ function buildScene(canvas) {
 
   const hemi = new THREE.HemisphereLight(0xbcd4ee, 0x8a7355, 0.95);
   scene.add(hemi);
+  G.hemi = hemi;
 
   const sky = makeSky(scene);
   G.skyMat = sky.mat;
@@ -4132,8 +4319,12 @@ function buildScene(canvas) {
   const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.6, 0.82);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
+  const grade = new ShaderPass(GRADE_SHADER);            // film grade last, on display-referred sRGB
+  grade.uniforms.uRes.value.copy(rtSize);
+  composer.addPass(grade);
   G.composer = composer;
   G.bloomPass = bloom;
+  G.gradePass = grade;
   applyQuality(G.settings.quality);
   return scene;
 }
@@ -4835,6 +5026,7 @@ const VFX = {
   // the water SPLASH: foam ring spreading at the base + droplets fountaining
   // outward with real gravity + a few shard glints. The signature water impact.
   splashBurst(p, power = 1) {
+    if (typeof PropDamage !== 'undefined') PropDamage.area(p, 2.3 + power, power * 18, 'water');
     const y = Math.max(0.12, p.y);
     const nf = Math.floor((5 + power * 4) * (G.isMobile ? 0.6 : 1));
     for (let i = 0; i < nf; i++) {
@@ -4854,6 +5046,7 @@ const VFX = {
   },
   // ice SHATTER: pale shards + droplet mist (an ice object breaking apart)
   iceShatter(p, power = 1) {
+    if (typeof PropDamage !== 'undefined') PropDamage.area(p, 2.3 + power, power * 20, 'ice');
     const n = Math.floor((5 + power * 7) * (G.isMobile ? 0.6 : 1));
     for (let i = 0; i < n; i++) {
       const a = rand(TAU), sp = rand(1.2, 4.2) * power;
@@ -4899,6 +5092,7 @@ const VFX = {
   },
 
   explode(p, power = 1, silent = false) {
+    if (typeof PropDamage !== 'undefined') PropDamage.area(p, 2.6 + power, power * 26, 'fire');
     const n = Math.floor((36 + power * 30) * (G.isMobile ? 0.6 : 1));
     for (let i = 0; i < n; i++) {
       const a = rand(TAU), el = rand(-0.2, 1.15);
@@ -5173,6 +5367,7 @@ const VFX = {
 
   // ------- AIR impacts: a swirl of wind lines + scattered leaves — never fire -------
   gustBurst(p, power = 1) {
+    if (typeof PropDamage !== 'undefined') PropDamage.area(p, 2.8 + power, power * 16, 'air');
     // the burst (v4.0): mist + motes + debris flung outward — pure indirect
     // readability, never a screen warp (lens refraction removed from air entirely)
     AIRFX.mistLayer(p.x, Math.max(0.9, p.y), p.z, 1.6 + 1.2 * Math.min(1.4, power), false);
@@ -6877,6 +7072,7 @@ const VFX = {
 
   // dirt-and-debris impact: dust burst, tumbling chunks, a dirt mark, a thud
   rockShatter(p, power = 0.6, color) {
+    if (typeof PropDamage !== 'undefined') PropDamage.area(p, 2.4 + power, power * 30, 'earth');
     const n = Math.floor(14 + power * 16);
     // the dust puff wears the shattered rock's color when one is given
     let gc = null;
@@ -8314,6 +8510,7 @@ const VFX = {
       // banners + sky time
       for (const m of G.world.banners) m.uniforms.time.value = this.time;
       if (G.skyMat) G.skyMat.uniforms.time.value = this.time;
+      if (G.gradePass) G.gradePass.uniforms.uTime.value = this.time;
     }
   },
 };
@@ -8804,6 +9001,32 @@ async function fetchBytes(url, timeoutMs) {
   finally { clearTimeout(timer); }
 }
 
+// ── CITY KIT: hand-built Blender prop geometries (assets/city-kit.glb) ──────
+// Each part is centered at its origin with the SAME bounding size as the
+// primitive it replaces, so the existing instance compose() transforms and
+// per-instance colors keep working — the kit only upgrades the silhouette.
+// If the GLB is missing or fails to parse, every prop falls back to its box /
+// cylinder primitive and the city still builds instantly.
+const CityKit = {
+  geo: {}, ready: false, _loading: null,
+  load() {
+    if (this.ready) return Promise.resolve();
+    if (this._loading) return this._loading;
+    this._loading = (async () => {
+      try {
+        const buf = await fetchBytes('assets/city-kit.glb', 15000);
+        if (!buf) return;
+        const loader = makeGLTFLoader();
+        const gltf = await new Promise((res, rej) => loader.parse(buf, '', res, rej));
+        gltf.scene.traverse((o) => { if (o.isMesh && o.geometry) this.geo[o.name] = o.geometry; });
+        this.ready = true;
+      } catch (e) { console.warn('[citykit] primitives fallback:', e && e.message); }
+    })();
+    return this._loading;
+  },
+  g(name) { return this.geo[name] || null; },
+};
+
 // Raw bytes for a pending export: decode a dataURL inline export, otherwise
 // download the hosted export (stored locally so the character outlives the URL).
 async function avatarPendingBytes(pending) {
@@ -9016,6 +9239,12 @@ function buildCityIntoScene(radius) {
   const spawns = [];
   const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _one = new THREE.Vector3(1, 1, 1);
 
+  // ── v6.0 LAKE DISTRICT: a real swimmable basin owns the southwest quarter ──
+  // Open water, a sloped sandy bank, a pier — fights flow around it and INTO it.
+  const LAKE = { x: -27, z: -27, rx: 25, rz: 23, level: -0.45, bed: -2.25 };
+  const lakeN = (x, z) => { const dx = (x - LAKE.x) / LAKE.rx, dz = (z - LAKE.z) / LAKE.rz; return dx * dx + dz * dz; };
+  const inLake = (x, z) => lakeN(x, z) < 1;
+
   // ── v5.0 GROUND INTELLIGENCE ──
   // groundClassAt: strict spatial zoning lookup (road / sidewalk / park / soil)
   // treeBlocked: no foliage may intersect a building box
@@ -9029,6 +9258,7 @@ function buildCityIntoScene(radius) {
   function groundClassAt(x, z) {
     const rr = Math.hypot(x, z);
     if (rr > radius + 0.4) return 'void';
+    if (inLake(x, z)) return 'water';                        // v6.0: the basin is its own ground class
     for (const l of LINES) if (Math.abs(x - l) < HALF || Math.abs(z - l) < HALF) return 'road';
     for (const p of parks) if (Math.abs(x - p[0]) < 11.5 && Math.abs(z - p[1]) < 11.5) return 'park';
     if (rr > LINES[LINES.length - 1] + HALF + 0.5) return 'soil';
@@ -9242,10 +9472,82 @@ function buildCityIntoScene(radius) {
   const outer = new THREE.Mesh(new THREE.CircleGeometry(340, 56), outerMat);
   outer.rotation.x = -Math.PI / 2; outer.position.y = -0.06; outer.receiveShadow = true;
   grp.add(outer);
-  const road = new THREE.Mesh(new THREE.CircleGeometry(radius + 0.5, 64), asphaltMat);
+  // v6.0: the asphalt disc carries a real ELLIPSE HOLE where the lake sits —
+  // the basin below is visible through it, not painted on top of the street
+  const roadShape = new THREE.Shape();
+  roadShape.absarc(0, 0, radius + 0.5, 0, Math.PI * 2, false);
+  const lakeHole = new THREE.Path();
+  lakeHole.absellipse(LAKE.x, -LAKE.z, LAKE.rx, LAKE.rz, 0, Math.PI * 2, true);   // shape Y → world −Z
+  roadShape.holes.push(lakeHole);
+  const roadGeo = new THREE.ShapeGeometry(roadShape, 48);
+  { // ShapeGeometry UVs are raw coordinates — remap to 0..1 like the old circle
+    const ruv = roadGeo.attributes.uv, rpos = roadGeo.attributes.position, D = 2 * (radius + 0.5);
+    for (let i = 0; i < ruv.count; i++) ruv.setXY(i, rpos.getX(i) / D + 0.5, rpos.getY(i) / D + 0.5);
+  }
+  const road = new THREE.Mesh(roadGeo, asphaltMat);
   road.rotation.x = -Math.PI / 2; road.receiveShadow = true;
   grp.add(road);
   groundList.push(outer, road);   // v5.0: the raycastable ground set
+
+  // ── v6.0 THE LAKE: sloped bank, sandy bed, live water, stone shore, pier ───
+  {
+    const lakeSandMat = new THREE.MeshStandardMaterial({ color: 0x9a8a68, roughness: 1, side: THREE.DoubleSide,
+      normalMap: pbrGround.normalMap, roughnessMap: pbrGround.roughnessMap, normalScale: new THREE.Vector2(0.5, 0.5) });
+    const H = -LAKE.bed + 0.06;
+    const bank = new THREE.Mesh(new THREE.CylinderGeometry(1, 0.78, H, 48, 1, true), lakeSandMat);
+    bank.scale.set(LAKE.rx, 1, LAKE.rz);
+    bank.position.set(LAKE.x, 0.03 - H / 2, LAKE.z);
+    bank.receiveShadow = true;
+    const bedMat = new THREE.MeshStandardMaterial({ color: 0x6f6448, roughness: 1 });
+    const bed = new THREE.Mesh(new THREE.CircleGeometry(1, 48), bedMat);
+    bed.rotation.x = -Math.PI / 2; bed.scale.set(LAKE.rx * 0.78, LAKE.rz * 0.78, 1);
+    bed.position.set(LAKE.x, LAKE.bed, LAKE.z); bed.receiveShadow = true;
+    const surf = new THREE.Mesh(new THREE.CircleGeometry(1, 56), waterMat);
+    surf.rotation.x = -Math.PI / 2; surf.scale.set(LAKE.rx * 0.99, LAKE.rz * 0.99, 1);
+    surf.position.set(LAKE.x, LAKE.level, LAKE.z);
+    const shore = new THREE.Mesh(new THREE.RingGeometry(0.985, 1.05, 56), stoneMat);
+    shore.rotation.x = -Math.PI / 2; shore.scale.set(LAKE.rx, LAKE.rz, 1);
+    shore.position.set(LAKE.x, 0.035, LAKE.z); shore.receiveShadow = true;
+    grp.add(bank, bed, surf, shore);
+    // reed clusters + shore rocks (instanced, one draw call each)
+    const reedSpots = [], rockSpots = [];
+    for (let i = 0; i < 64; i++) {
+      const a = rng() * Math.PI * 2, n = 0.9 + rng() * 0.08;
+      const rx2 = LAKE.x + Math.cos(a) * LAKE.rx * n, rz2 = LAKE.z + Math.sin(a) * LAKE.rz * n;
+      if (rng() < 0.72) reedSpots.push([rx2, rz2, 0.7 + rng() * 0.9, rng() * Math.PI]);
+      else rockSpots.push([rx2, rz2, 0.35 + rng() * 0.5, rng() * Math.PI]);
+    }
+    const reedMat = new THREE.MeshStandardMaterial({ color: 0x5d7a3a, roughness: 1 });
+    const reeds = new THREE.InstancedMesh(new THREE.ConeGeometry(0.09, 1.5, 5), reedMat, reedSpots.length);
+    reedSpots.forEach((s, i) => {
+      _e.set(rand(-0.12, 0.12), s[3], rand(-0.12, 0.12)); _q.setFromEuler(_e);
+      _m4.compose(new THREE.Vector3(s[0], 0.45 * s[2] - 0.15, s[1]), _q, new THREE.Vector3(s[2], s[2], s[2]));
+      reeds.setMatrixAt(i, _m4);
+    });
+    reeds.instanceMatrix.needsUpdate = true;
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x7d7a72, roughness: 0.95 });
+    const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.5, 0), rockMat, rockSpots.length);
+    rockSpots.forEach((s, i) => {
+      _e.set(rng() * 0.5, s[3], rng() * 0.5); _q.setFromEuler(_e);
+      _m4.compose(new THREE.Vector3(s[0], 0.05, s[1]), _q, new THREE.Vector3(s[2], s[2] * 0.7, s[2]));
+      rocks.setMatrixAt(i, _m4);
+    });
+    rocks.instanceMatrix.needsUpdate = true;
+    rocks.castShadow = propShadows;
+    grp.add(reeds, rocks);
+    // a wooden pier reaches out from the east shore — standable, fishable, fightable
+    const pierMat = new THREE.MeshStandardMaterial({ color: 0x7a5c3e, roughness: 0.9 });
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.16, 2.3), pierMat);
+    deck.position.set(LAKE.x + LAKE.rx - 3.2, 0.16, LAKE.z);
+    deck.castShadow = castShadows; deck.receiveShadow = true;
+    grp.add(deck);
+    for (const px of [-2.9, 0, 2.9]) for (const pz of [-0.95, 0.95]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 2.6, 6), pierMat);
+      post.position.set(LAKE.x + LAKE.rx - 3.2 + px, -1.1, LAKE.z + pz);
+      grp.add(post);
+    }
+    obstacles.push({ x: LAKE.x + LAKE.rx - 3.2, z: LAKE.z, r: 3.8, hw: 3.6, hd: 1.15, h: 0.24, box: true });
+  }
 
   // ── street grid: dashed center lines (one instanced draw call) ─────────────
   const LINES = [-92, -69, -46, -23, 0, 23, 46, 69, 92];   // v5.0: 9 streets each way — TWICE the area, room for thirty benders
@@ -9256,8 +9558,8 @@ function buildCityIntoScene(radius) {
       for (let s = -96; s <= 96; s += 6.5) {
         if (LINES.some((l) => Math.abs(s - l) < HALF + 2.6)) continue;   // keep crossings clean
         if (Math.hypot(a, s) > radius - 2) continue;
-        spots.push([a, s, Math.PI / 2]);                                 // road along z at x=a
-        spots.push([s, a, 0]);                                           // road along x at z=a
+        if (!inLake(a, s)) spots.push([a, s, Math.PI / 2]);              // road along z at x=a
+        if (!inLake(s, a)) spots.push([s, a, 0]);                        // road along x at z=a
       }
     }
     const dashes = new THREE.InstancedMesh(new THREE.BoxGeometry(2.6, 0.02, 0.34), dashMat, spots.length);
@@ -9273,20 +9575,36 @@ function buildCityIntoScene(radius) {
   // ── blocks: sidewalk slabs, buildings, parks ───────────────────────────────
   const bodies = [], caps = [], lids = [], bases = [];
   const acSpots = [], treeSpots = [], lampSpots = [], carSpots = [], tankSpots = [];
-  const benchSpots = [], binSpots = [], hydSpots = [], mhSpots = [];
-  // v5.0 ZONING: the downtown core (r < 30) is COMMERCIAL, the ring blocks
-  // are RESIDENTIAL, and FOUR park blocks + the whole green outer belt are
-  // the city's PARKS district.
-  const parks = [[-11.5, 11.5], [11.5, -11.5], [-34.5, -34.5], [34.5, 34.5]];
+  const benchSpots = [], binSpots = [], hydSpots = [], mhSpots = [], planterSpots = [];
+  // v6.0 ZONING: the downtown core keeps its towers but with OPEN LOTS between
+  // them, two civic PLAZAS north of the center give long sightlines, the lake
+  // owns the southwest, and three park blocks + the green belt stay parks.
+  const parks = [[11.5, -11.5], [34.5, 34.5], [-34.5, 34.5]];
+  const plazas = [[-11.5, 11.5], [11.5, 11.5]];
   for (let i = 0; i < LINES.length - 1; i++) for (let j = 0; j < LINES.length - 1; j++) {
     const cx = (LINES[i] + LINES[i + 1]) / 2, cz = (LINES[j] + LINES[j + 1]) / 2;
     const far = Math.hypot(cx, cz);
+    if (lakeN(cx, cz) < 1.32) continue;                    // v6.0: the basin owns these blocks outright
     // sidewalk slab (the block interior between the road edges)
     const slab = 23 - ROAD_W;
     const sw = new THREE.Mesh(new THREE.BoxGeometry(slab, 0.14, slab), sidewalkMat);
     sw.position.set(cx, 0.07, cz); sw.receiveShadow = true;
     grp.add(sw);
     groundList.push(sw);   // v5.0
+    if (plazas.some((p) => p[0] === cx && p[1] === cz)) {
+      // OPEN CIVIC PLAZA: four planter trees + benches, ZERO towers — the
+      // skyline opens up and fights read clearly across the pavement
+      for (let t = 0; t < 4; t++) {
+        const a = t * Math.PI / 2 + Math.PI / 4, r = 4.7;
+        const tx = cx + Math.cos(a) * r, tz = cz + Math.sin(a) * r;
+        planterSpots.push([tx, tz]);
+        treeSpots.push([tx, tz, 0.85 + rng() * 0.3, rng(), 0.5]);
+        obstacles.push({ x: tx, z: tz, r: 1.15, h: 0.5 });
+      }
+      for (let b = 0; b < 3; b++) benchSpots.push([cx + (rng() - 0.5) * 9, cz + (rng() - 0.5) * 9, rng() * Math.PI]);
+      binSpots.push([cx + (rng() - 0.5) * 10, cz + (rng() - 0.5) * 10]);
+      continue;
+    }
     if (parks.some((p) => p[0] === cx && p[1] === cz)) {
       // PARK: a GRASS plaza with tree clusters and benches — fights flow
       // straight through, and it finally looks like a park, not bare asphalt
@@ -9307,7 +9625,7 @@ function buildCityIntoScene(radius) {
     const isDowntown = far < 30;
     const scale = far > 52 ? Math.max(0.62, 1 - (far - 52) / 30) : 1;   // taper at the map edge
     const maxSide = (23 - ROAD_W - 3.0) * scale;
-    const hBase = isDowntown ? 26 + rng() * 16 : far > 42 ? 9 + rng() * 7 : 13 + rng() * 8;
+    const hBase = isDowntown ? 26 + rng() * 16 : far > 42 ? 7 + rng() * 5 : 10 + rng() * 6;   // v6.0: lower ring skyline = longer sightlines
     const makeBuilding = (bx, bz, bw, bd, tall) => {
       const h = Math.max(7, tall ? hBase + rng() * 10 + (rng() < 0.25 ? 12 : 0) : hBase * (0.7 + rng() * 0.5));
       const mi = tall && rng() < 0.55 ? 4 : (rng() * 5) | 0;   // downtown favors glass towers
@@ -9332,12 +9650,26 @@ function buildCityIntoScene(radius) {
       obstacles.push({ x: bx, z: bz, r: Math.hypot(bw + 0.14, bd + 0.14) / 2, hw: bw / 2 + 0.07, hd: bd / 2 + 0.07, h: 0.14 + h + 0.55, box: true });
     };
     if (isDowntown) {
-      const bw = 9.5 + rng() * Math.max(1, maxSide - 9.5), bd = 9 + rng() * Math.max(1, maxSide - 9);
-      makeBuilding(cx, cz, bw, bd, true);                                // one tall tower per downtown block
+      if (rng() < 0.72) {
+        const bw = 9.5 + rng() * Math.max(1, maxSide - 9.5), bd = 9 + rng() * Math.max(1, maxSide - 9);
+        makeBuilding(cx, cz, bw, bd, true);                              // one tall tower per downtown block
+      } else {
+        // v6.0 OPEN LOT: a breather in the skyline — planter trees + a bench,
+        // long sightlines straight through the block
+        for (let t = 0; t < 2; t++) {
+          const tx = cx + (t ? 4.5 : -4.5), tz = cz + (rng() - 0.5) * 6;
+          planterSpots.push([tx, tz]);
+          treeSpots.push([tx, tz, 0.85 + rng() * 0.35, rng(), 0.5]);
+          obstacles.push({ x: tx, z: tz, r: 1.15, h: 0.5 });
+        }
+        benchSpots.push([cx, cz + (rng() < 0.5 ? -5 : 5), rng() < 0.5 ? 0 : Math.PI / 2]);
+      }
     } else {
-      // ring blocks: two 7.5 m-bay buildings side by side (the kit's rhythm)
+      // ring blocks: two 7.5 m-bay buildings side by side — sometimes just one,
+      // so the residential ring keeps gaps you can actually shoot through
       const along = rng() < 0.5;
-      for (const s of [-1, 1]) {
+      const sides = rng() < 0.3 ? [1] : [-1, 1];
+      for (const s of sides) {
         const bw = along ? 6.2 + rng() * 1.4 : Math.min(10.5, maxSide);
         const bd = along ? Math.min(10.5, maxSide) : 6.2 + rng() * 1.4;
         const bx = cx + (along ? s * (bw / 2 + 0.45) : 0);
@@ -9437,48 +9769,63 @@ function buildCityIntoScene(radius) {
   {
     for (const a of LINES) for (const b of LINES) {
       if (Math.hypot(a, b) > radius - 6 || (a === 0 && b === 0)) continue;
+      if (inLake(a + HALF + 0.9, b + HALF + 0.9)) continue;              // v6.0: no lamps in the water
       lampSpots.push([a + HALF + 0.9, b + HALF + 0.9]);
     }
     for (const a of LINES) {
       if (Math.abs(a) < radius - 10 && Math.abs(a) > 1) {
-        lampSpots.push([a + HALF + 0.9, 0]); lampSpots.push([0, a - HALF - 0.9]);
+        if (!inLake(a + HALF + 0.9, 0)) lampSpots.push([a + HALF + 0.9, 0]);
+        if (!inLake(0, a - HALF - 0.9)) lampSpots.push([0, a - HALF - 0.9]);
       }
     }
     const n = lampSpots.length;
-    const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.09, 0.13, 4.7, 6), lampPoleMat, n);
-    const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.55, 0.2, 0.26), lampHeadMat, n);
+    const poles = new THREE.InstancedMesh(CityKit.g('lamp_pole') || new THREE.CylinderGeometry(0.09, 0.13, 4.7, 6), lampPoleMat, n);
+    const heads = new THREE.InstancedMesh(CityKit.g('lamp_head') || new THREE.BoxGeometry(0.55, 0.2, 0.26), lampHeadMat, n);
     lampSpots.forEach((s, i) => {
       _q.identity();
       _m4.compose(new THREE.Vector3(s[0], 2.35, s[1]), _q, _one);
       poles.setMatrixAt(i, _m4);
       _m4.compose(new THREE.Vector3(s[0], 4.72, s[1]), _q, _one);
       heads.setMatrixAt(i, _m4);
+      const ob = { x: s[0], z: s[1], r: 0.16, h: 4.7 };
+      obstacles.push(ob);
+      PropDamage.register('lamp', s[0], s[1], ob, [
+        { im: poles, i, pos: [s[0], 2.35, s[1]], scl: [1, 1, 1], yaw: 0 },
+        { im: heads, i, pos: [s[0], 4.72, s[1]], scl: [1, 1, 1], yaw: 0 },
+      ], { color: 0x4c4f55, hp: 30, glowIdx: i });
     });
     poles.instanceMatrix.needsUpdate = true; heads.instanceMatrix.needsUpdate = true;
     poles.castShadow = propShadows;
     grp.add(poles, heads);
+    LampGlow.build(lampSpots, grp);   // v6.0: warm halos on every lamp head
   }
 
   // ── trees (instanced trunk + two canopy layers, per-instance greens) ───────
   {
     const n = treeSpots.length;
-    const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.2, 2.3, 6), trunkMat, n);
-    const c1 = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.55, 0), leafMat, n);
-    const c2 = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.05, 0), leafMat, n);
+    const trunks = new THREE.InstancedMesh(CityKit.g('tree_trunk') || new THREE.CylinderGeometry(0.14, 0.2, 2.3, 6), trunkMat, n);
+    const c1 = new THREE.InstancedMesh(CityKit.g('tree_canopy1') || new THREE.IcosahedronGeometry(1.55, 0), leafMat, n);
+    const c2 = new THREE.InstancedMesh(CityKit.g('tree_canopy2') || new THREE.IcosahedronGeometry(1.05, 0), leafMat, n);
     const greens = [0x4d7a3a, 0x5c8a40, 0x3f6d33, 0x6b9448, 0x55803d];
     treeSpots.forEach((s, i) => {
-      const sc = s[2], tx = s[0], tz = s[1];
+      const sc = s[2], tx = s[0], tz = s[1], ty = s[4] || 0;   // v6.0: planter trees stand 0.5 m up
       _q.identity();
-      _m4.compose(new THREE.Vector3(tx, 1.15 * sc, tz), _q, new THREE.Vector3(sc, sc, sc));
+      _m4.compose(new THREE.Vector3(tx, (1.15 * sc) + ty, tz), _q, new THREE.Vector3(sc, sc, sc));
       trunks.setMatrixAt(i, _m4);
-      _m4.compose(new THREE.Vector3(tx, 3.2 * sc, tz), _q, new THREE.Vector3(sc, sc * 1.15, sc));
+      _m4.compose(new THREE.Vector3(tx, (3.2 * sc) + ty, tz), _q, new THREE.Vector3(sc, sc * 1.15, sc));
       c1.setMatrixAt(i, _m4);
-      _m4.compose(new THREE.Vector3(tx, 4.2 * sc, tz), _q, new THREE.Vector3(sc, sc, sc));
+      _m4.compose(new THREE.Vector3(tx, (4.2 * sc) + ty, tz), _q, new THREE.Vector3(sc, sc, sc));
       c2.setMatrixAt(i, _m4);
       const col = new THREE.Color(greens[(s[3] * greens.length) | 0]);
       c1.setColorAt(i, col);
       c2.setColorAt(i, col.clone().multiplyScalar(1.12));
-      obstacles.push({ x: tx, z: tz, r: 0.26, h: 2.6 });   // v5.2: trunk visual radius ≤ 0.26 — the old 0.42 ring pushed bodies 0.6 m off thin trunks
+      const ob = { x: tx, z: tz, r: 0.26, h: 2.6 + ty };   // v5.2: trunk visual radius ≤ 0.26
+      obstacles.push(ob);
+      PropDamage.register('tree', tx, tz, ob, [
+        { im: trunks, i, pos: [tx, 1.15 * sc + ty, tz], scl: [sc, sc, sc], yaw: 0 },
+        { im: c1, i, pos: [tx, 3.2 * sc + ty, tz], scl: [sc, sc * 1.15, sc], yaw: 0, baseColor: col.getHex() },
+        { im: c2, i, pos: [tx, 4.2 * sc + ty, tz], scl: [sc, sc, sc], yaw: 0, baseColor: col.clone().multiplyScalar(1.12).getHex() },
+      ], { yaw: s[3] * Math.PI * 2, color: 0x6e4f34, hp: 45 });
     });
     trunks.instanceMatrix.needsUpdate = true;
     c1.instanceMatrix.needsUpdate = true; c2.instanceMatrix.needsUpdate = true;
@@ -9496,13 +9843,15 @@ function buildCityIntoScene(radius) {
         if (LINES.some((l) => Math.abs(s - l) < HALF + 4.2)) continue;   // keep crossings clear
         if (rng() < 0.42) continue;                                      // not every slot is taken
         if (Math.hypot(a, s) > radius - 6) continue;
-        if (rng() < 0.5) carSpots.push([a + (rng() < 0.5 ? -3.4 : 3.4), s, 0]);
-        else carSpots.push([s, a + (rng() < 0.5 ? -3.4 : 3.4), 1]);
+        if (rng() < 0.5) { const cx2 = a + (rng() < 0.5 ? -3.4 : 3.4); if (!inLake(cx2, s)) carSpots.push([cx2, s, 0]); }
+        else { const cz2 = a + (rng() < 0.5 ? -3.4 : 3.4); if (!inLake(s, cz2)) carSpots.push([s, cz2, 1]); }
       }
     }
     if (carSpots.length) {
-      const bodiesIM = new THREE.InstancedMesh(new THREE.BoxGeometry(4.1, 1.05, 1.85), carBodyMat, carSpots.length);
-      const cabinsIM = new THREE.InstancedMesh(new THREE.BoxGeometry(2.15, 0.78, 1.62), carGlassMat, carSpots.length);
+      const bodiesIM = new THREE.InstancedMesh(CityKit.g('car_body') || new THREE.BoxGeometry(4.1, 1.05, 1.85), carBodyMat, carSpots.length);
+      const cabinsIM = new THREE.InstancedMesh(CityKit.g('car_cabin') || new THREE.BoxGeometry(2.15, 0.78, 1.62), carGlassMat, carSpots.length);
+      const wheelGeo = CityKit.g('car_wheels');
+      const wheelsIM = wheelGeo ? new THREE.InstancedMesh(wheelGeo, new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.85, metalness: 0.1 }), carSpots.length) : null;
       carSpots.forEach((s, i) => {
         // axis 0 → parked on a z-running road: the car's length runs along Z
         const yaw = s[2] === 0 ? Math.PI / 2 : 0;
@@ -9513,18 +9862,29 @@ function buildCityIntoScene(radius) {
         const cz2 = s[1] + (s[2] === 0 ? -0.35 : 0);
         _m4.compose(new THREE.Vector3(cx2, 1.55, cz2), _q, _one);
         cabinsIM.setMatrixAt(i, _m4);
-        bodiesIM.setColorAt(i, new THREE.Color(palette[(rng() * palette.length) | 0]));
+        if (wheelsIM) { _m4.compose(new THREE.Vector3(s[0], 0.23, s[1]), _q, _one); wheelsIM.setMatrixAt(i, _m4); }
+        const col = palette[(rng() * palette.length) | 0];
+        bodiesIM.setColorAt(i, new THREE.Color(col));
         // a car is a BOX: long axis follows the road it parked on (axis 0 =
         // z-running road → the car runs along z), and you can JUMP ON IT
         // v5.2: width matches the 1.85 m body, height matches the cabin roof
         // (top ≈ 1.94) — you land ON the roof, projectiles stop at the glass
-        if (s[2] === 0) obstacles.push({ x: s[0], z: s[1], r: 2.2, hw: 0.93, hd: 2.05, h: 1.9, box: true });
-        else obstacles.push({ x: s[0], z: s[1], r: 2.2, hw: 2.05, hd: 0.93, h: 1.9, box: true });
+        const ob = s[2] === 0
+          ? { x: s[0], z: s[1], r: 2.2, hw: 0.93, hd: 2.05, h: 1.9, box: true }
+          : { x: s[0], z: s[1], r: 2.2, hw: 2.05, hd: 0.93, h: 1.9, box: true };
+        obstacles.push(ob);
+        const carParts = [
+          { im: bodiesIM, i, pos: [s[0], 0.72, s[1]], scl: [1, 1, 1], yaw, baseColor: col },
+          { im: cabinsIM, i, pos: [cx2, 1.55, cz2], scl: [1, 1, 1], yaw },
+        ];
+        if (wheelsIM) carParts.push({ im: wheelsIM, i, pos: [s[0], 0.23, s[1]], scl: [1, 1, 1], yaw });
+        PropDamage.register('car', s[0], s[1], ob, carParts, { yaw, color: col, hp: 60 });
       });
       bodiesIM.instanceMatrix.needsUpdate = true; cabinsIM.instanceMatrix.needsUpdate = true;
       if (bodiesIM.instanceColor) bodiesIM.instanceColor.needsUpdate = true;
       bodiesIM.castShadow = propShadows; cabinsIM.castShadow = propShadows;
       grp.add(bodiesIM, cabinsIM);
+      if (wheelsIM) { wheelsIM.instanceMatrix.needsUpdate = true; wheelsIM.castShadow = propShadows; grp.add(wheelsIM); }
     }
   }
 
@@ -9539,6 +9899,7 @@ function buildCityIntoScene(radius) {
     const spots = [];
     for (const a of LINES) for (const b of LINES) {
       if (Math.hypot(a, b) > radius - 4 || (a === 0 && b === 0)) continue;   // the fountain owns the middle
+      if (inLake(a, b)) continue;                                            // v6.0: no crosswalks over open water
       for (let k = -2; k <= 2; k++) {
         const off = k * 1.15;
         spots.push([a + off, b - HALF - 1.35, 0]);
@@ -9585,11 +9946,16 @@ function buildCityIntoScene(radius) {
     }
     if (benchSpots.length) {
       const benchMat = new THREE.MeshStandardMaterial({ color: 0x6a4e34, roughness: 0.9 });
-      const benches = new THREE.InstancedMesh(new THREE.BoxGeometry(1.7, 0.42, 0.5), benchMat, benchSpots.length);
+      const benches = new THREE.InstancedMesh(CityKit.g('bench') || new THREE.BoxGeometry(1.7, 0.42, 0.5), benchMat, benchSpots.length);
       benchSpots.forEach((s, i) => {
         _e.set(0, s[2], 0); _q.setFromEuler(_e);
         _m4.compose(new THREE.Vector3(s[0], 0.32, s[1]), _q, _one);
         benches.setMatrixAt(i, _m4);
+        const ob = { x: s[0], z: s[1], r: 0.9, hw: 0.85, hd: 0.3, h: 0.5, box: true };
+        obstacles.push(ob);
+        PropDamage.register('bench', s[0], s[1], ob, [
+          { im: benches, i, pos: [s[0], 0.32, s[1]], scl: [1, 1, 1], yaw: s[2] },
+        ], { yaw: s[2], color: 0x6a4e34, hp: 25 });
       });
       benches.instanceMatrix.needsUpdate = true;
       benches.castShadow = propShadows;
@@ -9597,11 +9963,16 @@ function buildCityIntoScene(radius) {
     }
     if (binSpots.length) {
       const binMat = new THREE.MeshStandardMaterial({ color: 0x3c4a3e, roughness: 0.8, metalness: 0.2 });
-      const bins = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.3, 0.26, 0.85, 8), binMat, binSpots.length);
+      const bins = new THREE.InstancedMesh(CityKit.g('bin') || new THREE.CylinderGeometry(0.3, 0.26, 0.85, 8), binMat, binSpots.length);
       binSpots.forEach((s, i) => {
         _q.identity();
         _m4.compose(new THREE.Vector3(s[0], 0.43, s[1]), _q, _one);
         bins.setMatrixAt(i, _m4);
+        const ob = { x: s[0], z: s[1], r: 0.3, h: 0.85 };
+        obstacles.push(ob);
+        PropDamage.register('bin', s[0], s[1], ob, [
+          { im: bins, i, pos: [s[0], 0.43, s[1]], scl: [1, 1, 1], yaw: 0 },
+        ], { color: 0x3c4a3e, hp: 18 });
       });
       bins.instanceMatrix.needsUpdate = true;
       bins.castShadow = propShadows;
@@ -9609,14 +9980,34 @@ function buildCityIntoScene(radius) {
     }
     if (hydSpots.length) {
       const hydMat = new THREE.MeshStandardMaterial({ color: 0xb3342c, roughness: 0.6, metalness: 0.3 });
-      const hyds = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.18, 0.6, 8), hydMat, hydSpots.length);
+      const hyds = new THREE.InstancedMesh(CityKit.g('hydrant') || new THREE.CylinderGeometry(0.14, 0.18, 0.6, 8), hydMat, hydSpots.length);
       hydSpots.forEach((s, i) => {
         _q.identity();
         _m4.compose(new THREE.Vector3(s[0], 0.3, s[1]), _q, _one);
         hyds.setMatrixAt(i, _m4);
+        const ob = { x: s[0], z: s[1], r: 0.2, h: 0.6 };
+        obstacles.push(ob);
+        PropDamage.register('hydrant', s[0], s[1], ob, [
+          { im: hyds, i, pos: [s[0], 0.3, s[1]], scl: [1, 1, 1], yaw: 0 },
+        ], { color: 0xb3342c, hp: 22 });
       });
       hyds.instanceMatrix.needsUpdate = true;
       grp.add(hyds);
+    }
+    // v6.0 plaza planters: a low stone box with a grass cap under each plaza tree
+    if (planterSpots.length) {
+      const planters = new THREE.InstancedMesh(new THREE.BoxGeometry(2.2, 0.5, 2.2), stoneMat, planterSpots.length);
+      const caps2 = new THREE.InstancedMesh(new THREE.BoxGeometry(1.95, 0.1, 1.95), grassMat, planterSpots.length);
+      planterSpots.forEach((s, i) => {
+        _q.identity();
+        _m4.compose(new THREE.Vector3(s[0], 0.25, s[1]), _q, _one);
+        planters.setMatrixAt(i, _m4);
+        _m4.compose(new THREE.Vector3(s[0], 0.52, s[1]), _q, _one);
+        caps2.setMatrixAt(i, _m4);
+      });
+      planters.instanceMatrix.needsUpdate = true; caps2.instanceMatrix.needsUpdate = true;
+      planters.castShadow = propShadows; planters.receiveShadow = true;
+      grp.add(planters, caps2);
     }
   }
 
@@ -9624,6 +10015,7 @@ function buildCityIntoScene(radius) {
   {
     const push = (x, z) => {
       if (Math.hypot(x, z) > radius - 5) return;
+      if (inLake(x, z)) return;                                        // v6.0: nobody spawns in open water
       if (spawns.some((s) => Math.hypot(s.x - x, s.z - z) < 5)) return;
       if (obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 1.1)) return;
       spawns.push({ x, z });
@@ -9643,10 +10035,11 @@ function buildCityIntoScene(radius) {
   if (W) {
     W.cityObstacles = obstacles; W.citySpawns = spawns;
     W.cityGrid = { lines: LINES, half: HALF, R: radius };   // v5.0
+    W.lake = LAKE;                                          // v6.0: swim physics + traffic read this
     // CITY GROUND COLORS for earth moves: the asphalt + sidewalk canvases the
     // floor actually draws, plus the street grid to tell the two apart
     W.cityGround = { asphalt: asphaltTex.image, asphaltRep: 26, paver: paverTex.image, paverRep: 5,
-      grass: grassMat.map.image, grassRep: 3, parks,
+      grass: grassMat.map.image, grassRep: 3, parks, lake: LAKE,
       slabHalf: (23 - ROAD_W) / 2, R: radius + 0.5 };
   }
   console.log('[city] Modern City built in code in ' + Math.round(performance.now() - t0) + ' ms — ' +
@@ -9702,7 +10095,10 @@ function restoreArena() {
   }
   if (W.grp) W.grp.visible = true;
   G.cityMapLive = false;
-  W.cityObstacles = null; W.citySpawns = null;
+  W.cityObstacles = null; W.citySpawns = null; W.lake = null;
+  if (typeof PropDamage !== 'undefined') PropDamage.reset();
+  if (typeof WaterFX !== 'undefined') WaterFX.reset();
+  if (typeof LampGlow !== 'undefined') LampGlow.dispose();
   if (G.cityMap) {
     G.scene.remove(G.cityMap);
     G.cityMap.traverse((o) => {
@@ -9720,6 +10116,7 @@ async function loadCityMapForPublic() {
   UI.showScreen('loading');
   UI.setLoading(0.4, 'Raising the Modern City skyline…');
   await frame();                            // one frame so the loading text paints
+  await CityKit.load();                     // Blender prop kit (falls back to primitives)
   buildCityIntoScene(120);   // v5.0: the city is TWICE the geographical area (85 → 120)
   UI.setLoading(1, 'The Modern City is ready');
   UI.hideScreens();
@@ -11737,11 +12134,12 @@ class Entity {
     return target;
   }
   tryJump() {
-    if (!this.alive || this._busyFor('jump') || !this.grounded) return;
+    if (!this.alive || this._busyFor('jump') || (!this.grounded && !this.swimming)) return;
     if (this.stam < CFG.JUMP_COST) { if (this.local) UI.flashStam(); return; }
     this.stam -= CFG.JUMP_COST;
     this.stamDelay = CFG.STAM_DELAY;
-    this.vel.y = CFG.JUMP_V;
+    this.vel.y = this.swimming ? CFG.JUMP_V * 1.05 : CFG.JUMP_V;   // v6.0: a dolphin leap out of the water
+    if (this.swimming) WaterFX.splash({ x: this.pos.x, z: this.pos.z }, 1.1);
     this.grounded = false;
     this.setState('jump', true);
     if (this.local) { SFX.jump(); }
@@ -12193,6 +12591,7 @@ class Entity {
     // leaving the water bubble ends the suspended swim (a looped clip never
     // finishes by itself — every exit path must end it explicitly)
     if (this.state === 'wbubbled' && s !== 'wbubbled' && this.animator.actName === 'swimidle') this.animator.endAction(0.15);
+    if (this.state === 'swim' && s !== 'swim' && this.animator.actName === 'swimidle') this.animator.endAction(0.2);
     this.state = s;
     switch (s) {
       // plain locomotion: a held (paused) action can never finish by itself —
@@ -12218,6 +12617,7 @@ class Entity {
       case 'dizzy': this.animator.play('dizzy', { fade: 0.18, restart: true }); break;   // looping wobble
       case 'swords': this.animator.play('swords', { fade: 0.12, restart: true }); break;  // the ice-sword dash cycle
       case 'wbubbled': this.animator.play('swimidle', { fade: 0.18, restart: true }); break; // trapped in still water: suspended swim
+      case 'swim': this.animator.play('swimidle', { fade: 0.22, restart: true }); break;     // v6.0: open-water swimming
       case 'bubbled': VFX.attachVictimBubble(this); this.animator.play('spinair', { fade: 0.14, restart: true }); break; // captive: tumbling in the wind
       case 'freefall': this.animator.play('freefall', { fade: 0.22 }); break; // carried by the tornado: leaning back, limbs loose
       case 'levitate': this._lvT = 0; this._lvTickT = CFG.LV_TICK; this.animator.play('levitate', { fade: 0.12, restart: true }); break; // the entrance: air gathers, the body lifts
@@ -13047,7 +13447,15 @@ class Entity {
           * (this._eqSlowed ? CFG.EQ_SLOW : 1)
           * (this._infSlowT > 0 ? CFG.EQ_SLOW : 1)   // caught in an inferno torrent: the same crawl
           * (this._eqT > 0 && !this._eqPaused ? CFG.EQ_CASTER_SLOW : 1);
-        if (this.grounded) {
+        if (this.swimming) {
+          // v6.0: stroke toward the wish direction at a reduced swim speed
+          const k = 1 - Math.pow(0.02, dt);
+          const sp = CFG.WALK_SPEED * 0.62;
+          this.vel.x = lerp(this.vel.x, wishX * sp, k);
+          this.vel.z = lerp(this.vel.z, wishZ * sp, k);
+          this.moveSpeed = Math.hypot(this.vel.x, this.vel.z);
+          if (moving) this.yaw = angleLerp(this.yaw, Math.atan2(wishX, wishZ), 1 - Math.pow(0.0005, dt));
+        } else if (this.grounded) {
           if (this._sdT > 0 || (this._swT > 0 && !(this._swFormT > 0))) {
             // F Shield Dash / Ice Sword Dash: a forced camera-forward run that
             // turns with the camera (like Inferno) — input is ignored while the
@@ -13083,6 +13491,8 @@ class Entity {
         // backflip is live (onAnimDone ends them when their clip finishes; without
         // this guard the idle/walk branch here would stomp the state on frame one)
         if (!(this.state === 'roll' || this._dashT > 0 || this.state === 'backflip' || this._lockedState())) {
+          if (this.swimming) { if (this.state !== 'swim') this.setState('swim'); }
+          else {
           if (!this.grounded) { if (this.state !== 'jump') this.setState('jump'); }
           else if (this.state === 'jump') { this.setState('idle'); }
           if (this.grounded) {
@@ -13098,6 +13508,7 @@ class Entity {
             else if (mvEff && this.moveSpeed > (CFG.WALK_SPEED + CFG.RUN_SPEED) / 2) this.setState('run');
             else if (mvEff) this.setState('walk');
             else this.setState('idle');
+          }
           }
         }
       } else {
@@ -13191,6 +13602,10 @@ class Entity {
     // feet whose top is at/below the body CATCHES the landing — cars, the
     // fountain rim, and (with flight) every building roof stand-able
     let gY = 0;
+    // v6.0 OPEN WATER: inside the lake the floor is the sandy bed, not y=0
+    const _LK = G.world && G.world.lake;
+    const _inLake = _LK && Lake.norm(this.pos.x, this.pos.z) < 1;
+    if (_inLake) gY = Lake.bedY(this.pos.x, this.pos.z);
     if (this.pos.y > 0.01) {
       for (const o of G.world.obstacles) {
         const top = o.h || 0;
@@ -13208,6 +13623,34 @@ class Entity {
       }
       this.pos.y = gY; this.vel.y = 0; this.grounded = true;
     } else this.grounded = false;
+
+    // ── v6.0 SWIMMING: buoyancy springs the body to the surface, water drags ──
+    // Deep water (bed > 0.55 m below the surface) floats you; the shallows let
+    // you wade on the bed. Entering fast throws a splash; moving throws ripples.
+    let swim = false;
+    if (_inLake && !this._flying && this.state !== 'ko') {
+      const depth = _LK.level - gY;
+      if (depth > 0.55 && this.pos.y < _LK.level + 0.5) {
+        swim = true;
+        this.grounded = false;
+        this.vel.y += CFG.GRAVITY * dt;                    // water carries you — cancel gravity
+        const floatY = _LK.level - 0.3 + Math.sin(G.time * 2 + this.pos.x) * 0.05;
+        this.vel.y += (floatY - this.pos.y) * 26 * dt;
+        this.vel.y *= Math.max(0, 1 - 5 * dt);
+        const dr = Math.max(0, 1 - 2.4 * dt);
+        this.vel.x *= dr; this.vel.z *= dr;
+        if (!this._wasSwim) {                              // just hit the water
+          if (this.vel.y < -2 || this.moveSpeed > 5) WaterFX.splash({ x: this.pos.x, z: this.pos.z }, Math.min(1.6, 0.7 + Math.abs(this.vel.y) * 0.1));
+          else WaterFX.ripple(this.pos.x, this.pos.z, 1.1, 0.4);
+        }
+        if (this.moveSpeed > 0.6 && Math.random() < dt * 5) WaterFX.ripple(this.pos.x, this.pos.z, 0.6, 0.28);
+      } else if (depth > 0.05 && this.grounded) {
+        const dr = Math.max(0, 1 - 1.6 * dt);              // wading: heavy legs
+        this.vel.x *= dr; this.vel.z *= dr;
+        if (this.moveSpeed > 1 && Math.random() < dt * 3) WaterFX.ripple(this.pos.x, this.pos.z, 0.5, 0.22);
+      }
+    }
+    this._wasSwim = swim; this.swimming = swim;
 
     // arena bounds & obstacles — colliders are HEIGHT-GATED boxes now: the
     // invisible wall in the sky is gone (fly over anything), the push starts
@@ -13232,6 +13675,16 @@ class Entity {
           this.vel.x *= 0.18; this.vel.z *= 0.18;
           addShake(this.local ? 0.5 : 0);
           if (this.local && typeof SFX !== 'undefined' && SFX.thud) SFX.thud(this.pos);
+        }
+      }
+      // v6.0: a fast body SLAMS a prop — cars dent, benches splinter, trees shake
+      if (o.prop && !o.prop.dead) {
+        const spd2 = Math.hypot(this.vel.x, this.vel.z);
+        if (spd2 > 9 && (!o._propCd || G.time - o._propCd > 1.1)) {
+          o._propCd = G.time;
+          PropDamage.hit(o.prop, spd2 * 1.5, 'body', this.pos);
+          this.vel.x *= 0.55; this.vel.z *= 0.55;
+          if (this.local) addShake(0.18);
         }
       }
       if (o.box) {
@@ -13679,14 +14132,23 @@ const Bot = {
         mx += -fz * bot.strafeDir * 0.7; mz += fx * bot.strafeDir * 0.7;
         const ml = Math.hypot(mx, mz) || 1;
         const wantRun = dist > 9 && bot.stam > 30;
-        const spd = (wantRun ? CFG.RUN_SPEED : CFG.WALK_SPEED) * (bot._eqSlowed ? CFG.EQ_SLOW : 1)
+        let spd = (wantRun ? CFG.RUN_SPEED : CFG.WALK_SPEED) * (bot._eqSlowed ? CFG.EQ_SLOW : 1)
           * (bot._infSlowT > 0 ? CFG.EQ_SLOW : 1)   // inferno torrent crawl
           * (bot._eqT > 0 && !bot._eqPaused ? CFG.EQ_CASTER_SLOW : 1);
-        bot.vel.x = lerp(bot.vel.x, (mx / ml) * spd, 1 - Math.pow(0.0005, dt));
-        bot.vel.z = lerp(bot.vel.z, (mz / ml) * spd, 1 - Math.pow(0.0005, dt));
+        // v6.0: a bot in open water strokes for the nearest shore instead of fighting
+        let bmx = mx, bmz = mz;
+        if (bot.swimming && G.world.lake) {
+          const L = G.world.lake;
+          const ax = bot.pos.x - L.x, az = bot.pos.z - L.z;
+          const al = Math.hypot(ax, az) || 1;
+          bmx = ax / al; bmz = az / al; spd = CFG.WALK_SPEED * 0.7;
+        }
+        bot.vel.x = lerp(bot.vel.x, (bmx / ml) * spd, 1 - Math.pow(0.0005, dt));
+        bot.vel.z = lerp(bot.vel.z, (bmz / ml) * spd, 1 - Math.pow(0.0005, dt));
         bot.moveSpeed = Math.hypot(bot.vel.x, bot.vel.z);
         bot.runToggle = wantRun;
-        if (bot.grounded) {
+        if (bot.swimming) { if (bot.state !== 'swim') bot.setState('swim'); }
+        else if (bot.grounded) {
           if (bot.moveSpeed > (CFG.WALK_SPEED + CFG.RUN_SPEED) / 2) bot.setState('run');
           else if (bot.moveSpeed > 0.5) bot.setState('walk');
           else bot.setState('idle');
@@ -13818,6 +14280,87 @@ const Bot = {
 // ============================================================
 // ELEMENTAL — audio: fully synthesized WebAudio SFX (no assets)
 // ============================================================
+
+// ── AMBIENCE: a living bed under the fight — wind, distant city, water, birds ─
+// Everything is synthesized from the shared noise buffer + oscillators, so it
+// ships zero bytes. Wind and city hum breathe on slow LFOs; water lapping is
+// gated by how close the player is to the lake; birds chirp on a random timer
+// (and fall silent at night). All layers sit far under the combat mix.
+const Ambience = {
+  started: false, waterProx: null, birdTimer: 4,
+  start() {
+    if (this.started || !SFX.ctx) return;
+    this.started = true;
+    const ctx = SFX.ctx, master = SFX.master;
+    const layer = (type, freq, Q, gain, lfoHz, lfoDepth) => {
+      const src = SFX.noise();
+      const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = Q;
+      const g = ctx.createGain(); g.gain.value = gain;
+      const lfo = ctx.createOscillator(); lfo.frequency.value = lfoHz;
+      const lg = ctx.createGain(); lg.gain.value = lfoDepth;
+      lfo.connect(lg); lg.connect(g.gain);
+      src.connect(f); f.connect(g); g.connect(master);
+      src.start(); lfo.start();
+      return g;
+    };
+    layer('lowpass', 300, 0.4, 0.045, 0.11, 0.02);     // low wind rumble
+    layer('bandpass', 950, 0.7, 0.016, 0.07, 0.011);   // airy breeze
+    layer('lowpass', 130, 0.5, 0.032, 0.05, 0.014);    // distant traffic hum
+    // water lapping: constant lapping texture → proximity gate → master
+    const src = SFX.noise();
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 620; f.Q.value = 1.1;
+    const lap = ctx.createGain(); lap.gain.value = 0.05;
+    const lfo = ctx.createOscillator(); lfo.frequency.value = 0.5;
+    const lg = ctx.createGain(); lg.gain.value = 0.03;
+    lfo.connect(lg); lg.connect(lap.gain);
+    const prox = ctx.createGain(); prox.gain.value = 0;
+    src.connect(f); f.connect(lap); lap.connect(prox); prox.connect(master);
+    src.start(); lfo.start();
+    this.waterProx = prox;
+  },
+  update(dt) {
+    if (!this.started) return;
+    const L = G.world && G.world.lake;
+    const p = (G.me && G.me.pos) || (G.camera && G.camera.position);
+    let target = 0;
+    if (L && p) target = clamp(1.45 - Lake.norm(p.x, p.z), 0, 1) * 0.9;
+    if (this.waterProx) {
+      const cur = this.waterProx.gain.value;
+      this.waterProx.gain.value = cur + (target - cur) * Math.min(1, dt * 2.2);
+    }
+    this.birdTimer -= dt;
+    if (this.birdTimer <= 0) {
+      this.birdTimer = 3.5 + Math.random() * 8;
+      if (TimeOfDay.current !== 'night') this.chirp();
+    }
+  },
+  chirp() {
+    const ctx = SFX.ctx; if (!ctx) return;
+    const t = ctx.currentTime + 0.02;
+    const g = ctx.createGain();
+    const pan = ctx.createStereoPanner(); pan.pan.value = clamp(Math.random() * 1.6 - 0.8, -0.8, 0.8);
+    g.connect(pan); pan.connect(SFX.master);
+    const base = 1900 + Math.random() * 1400;
+    const notes = 2 + (Math.random() * 3 | 0);
+    let at = t, peak = 0.0;
+    for (let i = 0; i < notes; i++) {
+      const o = ctx.createOscillator(); o.type = 'sine';
+      const f0 = base * (0.9 + Math.random() * 0.3);
+      o.frequency.setValueAtTime(f0, at);
+      o.frequency.exponentialRampToValueAtTime(f0 * (1.15 + Math.random() * 0.25), at + 0.05);
+      o.frequency.exponentialRampToValueAtTime(f0 * 0.85, at + 0.11);
+      const eg = ctx.createGain();
+      eg.gain.setValueAtTime(0.0001, at);
+      eg.gain.exponentialRampToValueAtTime(0.035, at + 0.02);
+      eg.gain.exponentialRampToValueAtTime(0.0001, at + 0.13);
+      o.connect(eg); eg.connect(g);
+      o.start(at); o.stop(at + 0.15);
+      at += 0.14 + Math.random() * 0.06;
+    }
+    g.gain.setValueAtTime(0.9, t);
+  },
+};
+
 const SFX = {
   ctx: null, master: null, noiseBuf: null, infernoNodes: new Map(),
   init() {
@@ -13871,19 +14414,8 @@ const SFX = {
     return src;
   },
 
-  // ---- ambient wind ----
-  startAmbience() {
-    const ctx = this.ctx;
-    const src = this.noise();
-    const f = ctx.createBiquadFilter();
-    f.type = 'lowpass'; f.frequency.value = 320; f.Q.value = 0.4;
-    const g = ctx.createGain(); g.gain.value = 0.05;
-    const lfo = ctx.createOscillator(); lfo.frequency.value = 0.13;
-    const lfoG = ctx.createGain(); lfoG.gain.value = 0.025;
-    lfo.connect(lfoG); lfoG.connect(g.gain);
-    src.connect(f); f.connect(g); g.connect(this.master);
-    src.start(); lfo.start();
-  },
+  // ---- ambient wind / city / water / birds ----
+  startAmbience() { Ambience.start(); },
 
   // ---- cinematic intro score (fully scheduled, ~9.5s) ----
   introScore() {
@@ -15910,6 +16442,7 @@ const Game = {
       G.camera.updateProjectionMatrix();
       G.renderer.setSize(innerWidth, innerHeight);
       if (G.composer) G.composer.setSize(innerWidth, innerHeight);
+      if (G.gradePass) G.gradePass.uniforms.uRes.value.set(innerWidth * (G.renderer.getPixelRatio?.() || 1), innerHeight * (G.renderer.getPixelRatio?.() || 1));
     });
   },
 
@@ -18742,6 +19275,9 @@ const Game = {
       this.updateSpikeTrails(dt);
       IceFields.update(dt);            // persistent ice spike fields (contact damage)
       Fracture.update(dt);             // falling building debris (rigid bodies)
+      PropDamage.update(dt);           // v6.0: toppling trees, smoking wrecks
+      WaterFX.update(dt);              // v6.0: lake ripples + hydrant geysers
+      Ambience.update(dt);             // v6.0: wind / city / water / birds bed
       Trails.update(dt);               // pooled ability ribbons
       Flight.update(dt);               // flight upkeep + palm flames / wind helix
       Electric.update(dt);             // dynamic arc re-jitter (25 Hz)
@@ -19065,6 +19601,23 @@ const CityTraffic = {
       lanes.push({ axis: 1, fixed: a - grid.half - 2.0, dir: -1, from: -grid.R + 2, to: grid.R - 2 });
       lanes.push({ axis: 1, fixed: a + grid.half + 2.0, dir: 1, from: -grid.R + 2, to: grid.R - 2 });
     }
+    // v6.0: traffic never drives through the lake — each lane keeps only its
+    // longest dry segment (cars loop inside it, stop-and-go still works)
+    const LK = G.world && G.world.lake;
+    if (LK) {
+      for (const ln of lanes) {
+        const crossC = ln.axis === 0 ? LK.x : LK.z;      // ellipse center on the FIXED axis
+        const crossR = ln.axis === 0 ? LK.rx : LK.rz;
+        const travelC = ln.axis === 0 ? LK.z : LK.x;     // center on the TRAVEL axis
+        const travelR = ln.axis === 0 ? LK.rz : LK.rx;
+        const d = (ln.fixed - crossC) / crossR;
+        if (Math.abs(d) >= 1) continue;                  // lane misses the basin entirely
+        const half = travelR * Math.sqrt(1 - d * d) + 7; // chord + a dry margin
+        const lo = travelC - half, hi = travelC + half;
+        if (lo - ln.from >= ln.to - hi) ln.to = Math.max(ln.from + 6, lo);
+        else ln.from = Math.min(ln.to - 6, hi);
+      }
+    }
     this._geoB = this._geoB || new THREE.BoxGeometry(4.1, 1.05, 1.85);
     this._geoC = this._geoC || new THREE.BoxGeometry(2.15, 0.78, 1.62);
     this._matC = this._matC || new THREE.MeshStandardMaterial({ color: 0x1d2733, roughness: 0.15, metalness: 0.4 });
@@ -19169,6 +19722,8 @@ const BuildingDamage = {
       if (d < 2.2 && d < best) { best = d; hit = o; }
     }
     if (!hit) return;
+    if (hit._panelCd && G.time - hit._panelCd < 1.6) return;   // v6.0: one panel per building per 1.6 s
+    hit._panelCd = G.time;
     if (this.panels.length >= this.MAX) { const old = this.panels.shift(); G.scene.remove(old.mesh, old.hole); }
     const dx = x - hit.x, dz = z - hit.z;
     let n;
@@ -19203,6 +19758,185 @@ const BuildingDamage = {
     if (typeof SFX !== 'undefined' && SFX.thud) SFX.thud({ x, y: 1, z });
   },
   update(dt) { for (const p of this.panels) p.t += dt; },   // panels persist — they ARE the damage
+};
+
+// ── v6.0 PROP DAMAGE: every street prop has HP, cracks, then BREAKS ──────────
+// Cars explode, trees topple, hydrants throw geysers, lamps spark, benches and
+// bins splinter. Destroyed props drop their collider so the street opens up.
+const PropDamage = {
+  props: [], MAX: 520,
+  _m4: new THREE.Matrix4(), _q: new THREE.Quaternion(), _e: new THREE.Euler(),
+  _v: new THREE.Vector3(), _s: new THREE.Vector3(),
+  reset() { this.props.length = 0; },
+  register(kind, x, z, obs, parts, opt = {}) {
+    if (this.props.length >= this.MAX) return null;
+    const hp = opt.hp || { car: 60, tree: 45, lamp: 30, bench: 25, bin: 18, hydrant: 22 }[kind] || 30;
+    const p = { kind, x, z, hp, max: hp, obs, parts, state: 0, dead: false,
+      yaw: opt.yaw || 0, fallT: -1, smokeAcc: 0, color: opt.color || 0x8a8a8a, glowIdx: opt.glowIdx };
+    this.props.push(p);
+    if (obs) obs.prop = p;
+    return p;
+  },
+  _compose(pt, tilt) {
+    this._e.set(tilt || 0, pt.yaw || 0, (tilt || 0) * 0.6);
+    this._q.setFromEuler(this._e);
+    this._m4.compose(this._v.set(pt.pos[0], pt.pos[1], pt.pos[2]), this._q, this._s.set(pt.scl[0], pt.scl[1], pt.scl[2]));
+    pt.im.setMatrixAt(pt.i, this._m4);
+    pt.im.instanceMatrix.needsUpdate = true;
+  },
+  hit(p, dmg, element, at) {
+    if (!p || p.dead) return;
+    p.hp -= dmg;
+    if (p.hp <= 0) { this._destroy(p, element, at || { x: p.x, y: 0.6, z: p.z }); return; }
+    if (p.state === 0 && p.hp < p.max * 0.6) {
+      p.state = 1;                                        // CRACKED: tilt + darken + a few chips
+      for (const pt of p.parts) {
+        this._compose(pt, 0.08);
+        if (pt.im.instanceColor && pt.baseColor != null) {
+          pt.im.setColorAt(pt.i, new THREE.Color(pt.baseColor).multiplyScalar(0.68));
+          pt.im.instanceColor.needsUpdate = true;
+        }
+      }
+      Fracture.chunks(p.x, 0.6, p.z, 3, [p.color], 0.5);
+      if (typeof SFX !== 'undefined' && SFX.thud) SFX.thud({ x: p.x, y: 0.6, z: p.z });
+    }
+  },
+  _hide(p) {
+    for (const pt of p.parts) {
+      this._m4.compose(this._v.set(pt.pos[0], -12, pt.pos[2]), this._q.identity(), this._s.set(0.001, 0.001, 0.001));
+      pt.im.setMatrixAt(pt.i, this._m4);
+      pt.im.instanceMatrix.needsUpdate = true;
+    }
+    if (p.glowIdx != null && typeof LampGlow !== 'undefined') LampGlow.hide(p.glowIdx);
+  },
+  _destroy(p, element, at) {
+    p.dead = true;
+    if (p.obs) {
+      const obs = (G.world && G.world.obstacles) || [];
+      const ix = obs.indexOf(p.obs);
+      if (ix >= 0) obs.splice(ix, 1);
+      p.obs.prop = null;
+    }
+    const x = p.x, z = p.z;
+    const thud = () => { if (typeof SFX !== 'undefined' && SFX.thud) SFX.thud({ x, y: 0.8, z }); };
+    switch (p.kind) {
+      case 'car':
+        VFX.explode({ x, y: 0.8, z }, 1.1);
+        Fracture.chunks(x, 0.7, z, 12, [p.color, 0x222222, 0x555555], 1.1);
+        for (const e of G.entities) {                     // the fuel tank goes up — nearby benders burn
+          if (!e || !e.alive || e.state === 'ko') continue;
+          const d = Math.hypot(e.pos.x - x, e.pos.z - z);
+          if (d < 3.6 && e.pos.y < 2) Game.dealDamage(null, e, Math.round(16 * (1 - d / 3.6)), 'carblast', { x, y: 0.8, z });
+        }
+        break;
+      case 'tree':
+        p.fallT = 0;                                      // animated topple in update(), then hide
+        Fracture.chunks(x, 1.6, z, 8, [0x4d7a3a, 0x5c8a40, 0x6e4f34], 0.8);
+        thud();
+        return;
+      case 'lamp':
+        for (let i = 0; i < 8; i++) VFX.wind({ x, y: rand(2, 4.5), z }, { x: rand(-2, 2), y: rand(1, 3), z: rand(-2, 2) }, rand(0.2, 0.4), rand(0.1, 0.2), { color: [1, 0.9, 0.4], alpha: 0.9 });
+        Fracture.chunks(x, 2.2, z, 6, [0x4c4f55, 0xfff2cf], 0.8);
+        thud();
+        break;
+      case 'hydrant':
+        WaterFX.jet(x, z, 7);                             // a live water source for the water bender
+        WaterFX.splash({ x, y: 0.5, z }, 1.2);
+        Fracture.chunks(x, 0.4, z, 5, [0xb3342c, 0x777777], 0.7);
+        break;
+      case 'bench':
+        Fracture.chunks(x, 0.4, z, 8, [0x6a4e34, 0x4a3524], 0.7);
+        thud();
+        break;
+      case 'bin':
+        Fracture.chunks(x, 0.5, z, 7, [0x3c4a3e, 0x666666], 0.7);
+        thud();
+        break;
+      default:
+        Fracture.chunks(x, 0.5, z, 6, [p.color], 0.7);
+        thud();
+    }
+    this._hide(p);
+  },
+  // one call from every ability burst — damages props in radius, cracks facades
+  area(at, radius, dmg, element) {
+    if (!G.cityMapLive) return;
+    const r2 = radius * radius;
+    for (const p of this.props) {
+      if (p.dead) continue;
+      const dx = p.x - at.x, dz = p.z - at.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < r2) this.hit(p, dmg * (1 - Math.sqrt(d2) / radius * 0.6), element, at);
+    }
+    if (element !== 'water' && dmg >= 18 && typeof BuildingDamage !== 'undefined') {
+      BuildingDamage.impactAt(at.x, at.z, Math.min(1.4, dmg / 30), null);
+    }
+  },
+  update(dt) {
+    for (const p of this.props) {
+      if (p.dead && p.kind === 'tree' && p.fallT >= 0) {
+        p.fallT += dt;
+        const k = Math.min(1, p.fallT / 0.9);
+        const ang = k * k * Math.PI / 2;
+        this._e.set(ang, p.yaw, 0, 'YXZ'); this._q.setFromEuler(this._e);
+        for (const pt of p.parts) {
+          this._v.set(pt.pos[0] - p.x, pt.pos[1], pt.pos[2] - p.z).applyQuaternion(this._q);
+          this._m4.compose(this._v.set(this._v.x + p.x, Math.max(0.1, this._v.y), this._v.z + p.z), this._q, this._s.set(pt.scl[0], pt.scl[1], pt.scl[2]));
+          pt.im.setMatrixAt(pt.i, this._m4);
+          pt.im.instanceMatrix.needsUpdate = true;
+        }
+        if (k >= 1) { p.fallT = -1; this._hide(p); }
+      }
+      if (!p.dead && p.state === 1 && p.kind === 'car') {
+        p.smokeAcc += dt;
+        if (p.smokeAcc > 0.28) {
+          p.smokeAcc = 0;
+          VFX.smoke({ x: p.x, y: 1.4, z: p.z }, { x: rand(-0.3, 0.3), y: 1.2, z: rand(-0.3, 0.3) }, 1.3, 0.6, { alpha: 0.18 });
+        }
+      }
+    }
+  },
+};
+
+// ── v6.0 LAMP GLOW: one additive Points draw gives every street lamp a halo ──
+const LampGlow = {
+  points: null, _pos: null,
+  build(spots, parent) {
+    this.dispose();
+    if (!spots.length) return;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+    const c = cv.getContext('2d');
+    const g = c.createRadialGradient(32, 32, 2, 32, 32, 30);
+    g.addColorStop(0, 'rgba(255,236,180,0.95)');
+    g.addColorStop(0.35, 'rgba(255,214,140,0.4)');
+    g.addColorStop(1, 'rgba(255,200,120,0)');
+    c.fillStyle = g; c.fillRect(0, 0, 64, 64);
+    const tex = new THREE.CanvasTexture(cv);
+    const geo = new THREE.BufferGeometry();
+    const arr = new Float32Array(spots.length * 3);
+    spots.forEach((s, i) => { arr[i * 3] = s[0]; arr[i * 3 + 1] = 4.72; arr[i * 3 + 2] = s[1]; });
+    geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    const mat = new THREE.PointsMaterial({ size: 2.6, map: tex, transparent: true, depthWrite: false,
+      blending: THREE.AdditiveBlending, color: 0xffe6b0, sizeAttenuation: true });
+    this.points = new THREE.Points(geo, mat);
+    this.points.frustumCulled = false;
+    this._pos = arr;
+    (parent || G.scene).add(this.points);
+  },
+  hide(i) {
+    if (!this._pos) return;
+    this._pos[i * 3 + 1] = -60;
+    this.points.geometry.attributes.position.needsUpdate = true;
+  },
+  dispose() {
+    if (this.points) {
+      if (this.points.parent) this.points.parent.remove(this.points);
+      this.points.geometry.dispose();
+      this.points.material.map.dispose();
+      this.points.material.dispose();
+      this.points = null; this._pos = null;
+    }
+  },
 };
 
 // ── SHIELD ECONOMY: every active shield burns 10 Chi per second (1 Hz tick);
@@ -19705,7 +20439,7 @@ const Cloud = {
 // go
 addEventListener('DOMContentLoaded', () => Game.boot());
 // debug handle (also useful from devtools console)
-window.ELEM = { G, Game, VFX, Net, UI, CFG, CamCtl, Input, Bot, DIFF, RTCSession, CombinedSession, LocalSession, OnlineSession, retargetGameClipsToAvatar, createAvatarCharacterModel, loadAvatarGLTF, ElemPreview, Voice };
+window.ELEM = { G, Game, VFX, Net, UI, CFG, CamCtl, Input, Bot, DIFF, RTCSession, CombinedSession, LocalSession, OnlineSession, retargetGameClipsToAvatar, createAvatarCharacterModel, loadAvatarGLTF, ElemPreview, Voice, SFX, CityKit, TimeOfDay, Ambience, PropDamage, WaterFX, Lake, Fracture, BuildingDamage, LampGlow };
 
 
 </script>
