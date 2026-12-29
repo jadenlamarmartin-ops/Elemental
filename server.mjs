@@ -1374,7 +1374,9 @@ const _PROF = ['fuck','fuk','fck','fux','shit','sh1t','sht','bitch','b1tch','bch
 const _PROFN = _PROF.map((w) => squishProf(w.replace(/[^a-z]/g, '')));
 function squishProf(w) { return w.replace(/(.)\1{1,}/g, '$1'); }
 function maskChat(raw) {
-  let t = String(raw || '').replace(/[\u0100-\uffff]/g, '').replace(/\s+/g, ' ').trim();
+  // keep non-Latin scripts intact (CJK/Arabic/Cyrillic… chats are translated
+  // live by the client) — strip only control chars and zero-width tricks
+  let t = String(raw || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\ufeff]/g, '').replace(/\s+/g, ' ').trim();
   if (!t) return '';
   const MASK = '#$%&!';
   const out = [];
@@ -1523,7 +1525,13 @@ function roomPrune() {
       if (p.bot) continue;
       // reconnect-grace seats expire on their own; live players expire by silence
       const dead = p.rc ? (now - p.rc > RC_GRACE_MS) : (p.lastSeen < cutoff);
-      if (dead) { room.players.delete(id); changed = true; }
+      if (dead) {
+        room.players.delete(id); changed = true;
+        // tell the room explicitly — without this, peers kept the pruned
+        // player's fighter as a permanent ghost statue in the city
+        roomBroadcast(room, { t: 'leave', id });
+        log(`[room] ${room.name}: pruned ${String(p.name || id).slice(0, 14)} (${p.rc ? 'reconnect grace expired' : 'silent 45s'})`);
+      }
     }
     if (changed) roomEmit(room);
     // v5.0: an emptied room forgets its chat the moment the prune notices
