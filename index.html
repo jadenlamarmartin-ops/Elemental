@@ -1532,6 +1532,63 @@ const Impact = {
   },
 };
 
+// ─── GAME FEEL (Phase 3): the weight behind every landed blow ───────────────
+// One decaying impulse drives the grade pass (contrast punch + element-tinted
+// radial flash + a hair of chromatic aberration), a directional screen recoil,
+// a hit-stop dip and a colored dynamic light. Everything is additive on top of
+// the existing Impact/addShake systems — nothing here replaces tuned behavior.
+const ELEM_FX_COLOR = {
+  fire: 0xff7a2a, water: 0x4fb6ff, earth: 0xc79a5b, air: 0xbfe9d8,
+  electric: 0xffe25e, ice: 0x9fe6ff,
+};
+const GameFeel = {
+  impulse: 0, _hitX: 0, _hitY: 0, _col: new THREE.Color(1, 0.7, 0.35),
+  // kind → screen tint + light color + sound family
+  _rgb: { fire: [1, 0.55, 0.22], water: [0.3, 0.7, 1], earth: [0.8, 0.62, 0.36],
+    air: [0.72, 0.92, 0.84], electric: [1, 0.9, 0.4], ice: [0.62, 0.9, 1] },
+  pulse(kind, strength = 1) {
+    const rgb = this._rgb[kind] || this._rgb.fire;
+    this.impulse = Math.min(1.35, this.impulse + strength);
+    this._col.setRGB(rgb[0], rgb[1], rgb[2]);
+  },
+  // directional screen kick: push the frame AWAY from the blow, then spring back
+  recoil(dirX, dirZ, strength = 1) {
+    const m = 0.012 * strength;
+    this._hitX += clamp(dirX, -1, 1) * m;
+    this._hitY += clamp(dirZ, -1, 1) * m;
+  },
+  // master landed-hit event. victimIsLocal → stronger, hurt-tinted, recoil toward camera.
+  impact(p, kind, power = 1, victimIsLocal = false) {
+    const k = ELEM_FX_COLOR[kind] != null ? kind : 'fire';
+    const s = clamp(power, 0.3, 2.2);
+    this.pulse(k, victimIsLocal ? 0.55 * s : 0.3 * s);
+    Impact.hitStop(victimIsLocal ? 0.08 : 0.2, victimIsLocal ? 90 : 55);
+    addShake((victimIsLocal ? 0.34 : 0.16) * s);
+    if (typeof VFX !== 'undefined' && VFX.flash) VFX.flash(p, (victimIsLocal ? 30 : 20) * s, 0.26, ELEM_FX_COLOR[k]);
+    if (victimIsLocal && G.me) {
+      // recoil the frame opposite the incoming blow (blow dir ≈ from p toward player)
+      const dx = G.me.pos.x - p.x, dz = G.me.pos.z - p.z;
+      const d = Math.hypot(dx, dz) || 1;
+      this.recoil(-dx / d, -dz / d, 1.1 * s);
+    }
+    if (typeof SFX !== 'undefined' && SFX.impact) SFX.impact(k, p, s, victimIsLocal);
+  },
+  update(dtRaw) {
+    // impulse decays fast (a punch, not a glow); recoil springs back to zero
+    this.impulse = Math.max(0, this.impulse - dtRaw * 4.2);
+    const k = Math.min(1, dtRaw * 11);
+    this._hitX -= this._hitX * k; this._hitY -= this._hitY * k;
+    if (Math.abs(this._hitX) < 1e-4) this._hitX = 0;
+    if (Math.abs(this._hitY) < 1e-4) this._hitY = 0;
+    const gp = G.gradePass;
+    if (gp) {
+      gp.uniforms.uImpulse.value = this.impulse;
+      gp.uniforms.uImpulseColor.value.set(this._col.r, this._col.g, this._col.b);
+      gp.uniforms.uHit.value.set(this._hitX, this._hitY);
+    }
+  },
+};
+
 // ─── ELECTRIC: procedural noise arcs — the current is never a static mesh ───
 // Midpoint-displacement jagged lines with pinned ends and a sine envelope,
 // re-jittered at 25 Hz. Additive blending everywhere; branch sparks jump off
@@ -1727,20 +1784,28 @@ const Trails = {
   },
   auto(fb) {
     if (fb._trail) return;
-    let color = null; const width = fb.streak ? 0.1 : 0.14;
-    if (fb.isFireball && !fb.air && !fb.water) color = fb.streak ? 0xffb35c : 0xff8a2a;
-    else if (fb.water) color = 0x59b9ff;
+    let color = null, core = null; const width = fb.streak ? 0.1 : 0.14;
+    if (fb.isFireball && !fb.air && !fb.water) { color = fb.streak ? 0xffb35c : 0xff8a2a; core = 0xfff0c0; }
+    else if (fb.water) { color = 0x59b9ff; core = 0xd6f2ff; }
     if (color === null) return;
     fb._trail = Trails._make(color, width);
     Trails._list.push({ fb, ent: false, ...fb._trail });
+    if (core) {   // a narrow white-hot core riding inside the glow ribbon
+      fb._trailCore = Trails._make(core, width * 0.42);
+      fb._trailCore.mesh.material.opacity = 0.72;
+      Trails._list.push({ fb, ent: false, ...fb._trailCore });
+    }
   },
   detach(fb) {
-    const i = Trails._list.findIndex((t) => t.fb === fb);
-    if (i < 0) return;
-    const t = Trails._list[i];
-    G.scene.remove(t.mesh); t.mesh.geometry.dispose(); t.mesh.material.dispose();
-    Trails._list.splice(i, 1);
-    if (t.ent && fb._blzTrail) fb._blzTrail = null; else if (!t.ent && fb._trail) fb._trail = null;
+    for (let i = Trails._list.length - 1; i >= 0; i--) {
+      const t = Trails._list[i];
+      if (t.fb !== fb) continue;
+      G.scene.remove(t.mesh); t.mesh.geometry.dispose(); t.mesh.material.dispose();
+      Trails._list.splice(i, 1);
+    }
+    if (fb._blzTrail) fb._blzTrail = null;
+    if (fb._trail) fb._trail = null;
+    if (fb._trailCore) fb._trailCore = null;
   },
   update(dt) {
     // lazily attach the BLITZ dash ribbon while an entity is mid-dash
@@ -1751,10 +1816,15 @@ const Trails = {
       }
     }
     const cam = G.camera;
-    for (let i = Trails._list.length - 1; i >= 0; i--) {
-      const t = Trails._list[i];
+    // detach dead projectiles first (a fb can own TWO ribbons — glow + core — so
+    // collect unique fbs, then detach; mutating the list mid-iteration skips entries)
+    const dead = new Set();
+    for (const t of Trails._list) {
       const alive = t.ent ? (t.fb._blz && t.fb.alive) : (VFX.projectiles && VFX.projectiles.includes(t.fb));
-      if (!alive) { Trails.detach(t.fb); continue; }
+      if (!alive) dead.add(t.fb);
+    }
+    for (const fb of dead) Trails.detach(fb);
+    for (const t of Trails._list) {
       const p = t.fb.pos;
       if (t.pts.length === 0) for (let k = 0; k < Trails._geoN; k++) t.pts.push({ x: p.x, y: p.y, z: p.z });
       t.pts.unshift({ x: p.x, y: p.y, z: p.z });
@@ -1774,6 +1844,232 @@ const Trails = {
     }
   },
 };
+
+// ─── SECONDARY MOTION (Phase 3.4 / 3.5): hair + cloth physics & procedural body ─
+// Verlet-simulated ponytail strands and a shoulder-anchored cape that trail the
+// skeleton with real inertia, gravity, wind and constraint solving — plus a
+// subtle velocity lean and idle breathing on the model root. Everything is
+// additive on top of the baked Animator clips (the mixer drives bones; this
+// drives soft attachments and the free model-root transform). Hard-capped and
+// distance-gated so a full lobby never tanks the frame.
+const SecondaryMotion = {
+  rigs: [], MAX: 6, _time: 0,
+  _wind: new THREE.Vector3(),
+  attach(e) {
+    if (!e || !e.char || !e.char.bones || e._smRig) return;
+    const bones = e.char.bones;
+    if (!bones.head && !bones.chest) return;
+    const local = !!e.local;
+    const near = local || (G.me && e.pos.distanceTo(G.me.pos) < 26);
+    if (!near) return;
+    if (this.rigs.length >= this.MAX) return;
+    const tint = e._tint || 0xd8c9b8;
+    const hairCol = new THREE.Color(tint).multiplyScalar(0.32).getHex();
+    const capeCol = new THREE.Color(ELEM_FX_COLOR[e.elem] != null ? ELEM_FX_COLOR[e.elem] : tint).multiplyScalar(0.5).getHex();
+    const rig = { e, local, strands: [], cape: null, leanX: 0, leanZ: 0, breath: 0 };
+    // ── hair: a few tapered verlet strands hanging off the back of the head ──
+    if (bones.head) {
+      const nStrand = local ? 3 : 2, segs = 6, rest = 0.085;
+      for (let s = 0; s < nStrand; s++) {
+        const pts = [];
+        for (let i = 0; i < segs; i++) pts.push({ x: 0, y: 0, z: 0, px: 0, py: 0, pz: 0, pin: i === 0 });
+        const geo = new THREE.BufferGeometry();
+        const pos = new THREE.BufferAttribute(new Float32Array(segs * 2 * 3), 3);
+        geo.setAttribute('position', pos);
+        const idx = [];
+        for (let i = 0; i < segs - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+        geo.setIndex(idx);
+        const mat = new THREE.MeshStandardMaterial({ color: hairCol, roughness: 0.85, metalness: 0.05, side: THREE.DoubleSide });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.frustumCulled = false; mesh.castShadow = local;
+        G.scene.add(mesh);
+        rig.strands.push({ pts, rest, segs, geo, pos, mesh, off: (s - (nStrand - 1) / 2) * 0.07, width: local ? 0.055 : 0.045 });
+      }
+    }
+    // ── cloth: a small shoulder-anchored cape grid ──
+    if (bones.chest) {
+      const cols = local ? 5 : 4, rows = local ? 7 : 5;
+      const restX = 0.11, restY = 0.13;
+      const pts = [];
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++)
+        pts.push({ x: 0, y: 0, z: 0, px: 0, py: 0, pz: 0, pin: r === 0, c, r });
+      const geo = new THREE.BufferGeometry();
+      const pos = new THREE.BufferAttribute(new Float32Array(cols * rows * 3), 3);
+      geo.setAttribute('position', pos);
+      const idx = [];
+      for (let r = 0; r < rows - 1; r++) for (let c = 0; c < cols - 1; c++) {
+        const a = r * cols + c, b = a + 1, d = a + cols, e2 = d + 1;
+        idx.push(a, d, b, b, d, e2);
+      }
+      geo.setIndex(idx);
+      const mat = new THREE.MeshStandardMaterial({ color: capeCol, roughness: 0.78, metalness: 0.08, side: THREE.DoubleSide });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false; mesh.castShadow = local;
+      G.scene.add(mesh);
+      rig.cape = { pts, cols, rows, restX, restY, geo, pos, mesh, init: false };
+    }
+    e._smRig = rig;
+    this.rigs.push(rig);
+  },
+  detach(e) {
+    const i = this.rigs.findIndex((r) => r.e === e);
+    if (i < 0) return;
+    const rig = this.rigs[i];
+    for (const s of rig.strands) { G.scene.remove(s.mesh); s.geo.dispose(); s.mesh.material.dispose(); }
+    if (rig.cape) { G.scene.remove(rig.cape.mesh); rig.cape.geo.dispose(); rig.cape.mesh.material.dispose(); }
+    e._smRig = null;
+    this.rigs.splice(i, 1);
+  },
+  _solve(pts, rest, iters, stiff) {
+    for (let k = 0; k < iters; k++) {
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1];
+        let dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+        const d = Math.hypot(dx, dy, dz) || 1e-5;
+        const diff = (d - rest) / d * stiff;
+        const ox = dx * diff * 0.5, oy = dy * diff * 0.5, oz = dz * diff * 0.5;
+        if (!a.pin) { a.x += ox; a.y += oy; a.z += oz; }
+        if (!b.pin) { b.x -= ox; b.y -= oy; b.z -= oz; }
+      }
+    }
+  },
+  update(dt) {
+    this._time += dt;
+    const t = this._time;
+    // a gentle global breeze + per-element gusts; cloth catches more wind than hair
+    this._wind.set(Math.sin(t * 0.7) * 0.5 + 0.35, 0, Math.cos(t * 0.53) * 0.4);
+    const cam = G.camera;
+    // lazily attach to eligible entities; drop rigs that died or wandered off
+    for (const e of G.entities) {
+      if (!e.alive) { if (e._smRig) this.detach(e); continue; }
+      if (!e._smRig) this.attach(e);
+      else if (!e.local && G.me && e.pos.distanceTo(G.me.pos) > 34) this.detach(e);
+    }
+    for (let ri = this.rigs.length - 1; ri >= 0; ri--) {
+      const rig = this.rigs[ri], e = rig.e;
+      if (!e.alive || !e.char) { this.detach(e); continue; }
+      const bones = e.char.bones;
+      const yaw = e.yaw || 0;
+      const fx = -Math.sin(yaw), fz = -Math.cos(yaw);       // forward
+      const rx = Math.cos(yaw), rz = -Math.sin(yaw);        // right
+      const bx = -fx, bz = -fz;                             // back
+      const vx = e.vel ? e.vel.x : 0, vz = e.vel ? e.vel.z : 0, vy = e.vel ? e.vel.y : 0;
+      const damp = 0.985;
+      // ── hair strands ──
+      if (bones.head) {
+        bones.head.getWorldPosition(_smV);
+        const hx = _smV.x + bx * 0.1, hy = _smV.y + 0.02, hz = _smV.z + bz * 0.1;
+        for (const s of rig.strands) {
+          const ax = hx + rx * s.off, ay = hy, az = hz + rz * s.off;
+          const p0 = s.pts[0];
+          if (!s.init) { for (let i = 0; i < s.segs; i++) { const p = s.pts[i]; p.x = p.px = ax; p.y = p.py = ay - i * s.rest; p.z = p.pz = az; } s.init = true; }
+          p0.x = ax; p0.y = ay; p0.z = az;
+          for (let i = 1; i < s.segs; i++) {
+            const p = s.pts[i];
+            const nx = p.x + (p.x - p.px) * damp + (this._wind.x * 0.4 - vx * 0.02) * dt * dt * 60;
+            const ny = p.y + (p.y - p.py) * damp + (-9.8 * 0.5 - vy * 0.02) * dt * dt * 60;
+            const nz = p.z + (p.z - p.pz) * damp + (this._wind.z * 0.4 - vz * 0.02) * dt * dt * 60;
+            p.px = p.x; p.py = p.y; p.pz = p.z;
+            p.x = nx; p.y = Math.max(0.05, ny); p.z = nz;
+          }
+          this._solve(s.pts, s.rest, 3, 0.9);
+          // camera-facing tapered ribbon
+          const arr = s.pos.array;
+          for (let i = 0; i < s.segs; i++) {
+            const p = s.pts[i];
+            _smA.set(cam.position.x - p.x, cam.position.y - p.y, cam.position.z - p.z).normalize();
+            _smB.set(p.x - (i ? s.pts[i - 1].x : p.x), p.y - (i ? s.pts[i - 1].y : p.y - 1), p.z - (i ? s.pts[i - 1].z : p.z)).normalize();
+            _smC.crossVectors(_smA, _smB);
+            if (_smC.lengthSq() < 1e-6) _smC.set(rx, 0, rz); else _smC.normalize();
+            const w = s.width * (1 - i / s.segs * 0.8);
+            const o = i * 6;
+            arr[o] = p.x + _smC.x * w; arr[o + 1] = p.y + _smC.y * w; arr[o + 2] = p.z + _smC.z * w;
+            arr[o + 3] = p.x - _smC.x * w; arr[o + 4] = p.y - _smC.y * w; arr[o + 5] = p.z - _smC.z * w;
+          }
+          s.pos.needsUpdate = true;
+        }
+      }
+      // ── cape cloth ──
+      if (rig.cape && bones.chest) {
+        const cp = rig.cape;
+        bones.chest.getWorldPosition(_smV);
+        const cx = _smV.x + bx * 0.12, cy = _smV.y + 0.06, cz = _smV.z + bz * 0.12;
+        const windCatch = 1.0 + Math.min(1.5, Math.hypot(vx, vz) * 0.12);
+        if (!cp.init) {
+          for (const p of cp.pts) {
+            const u = (p.c / (cp.cols - 1) - 0.5);
+            p.x = p.px = cx + rx * u * cp.restX * (cp.cols - 1);
+            p.y = p.py = cy - p.r * cp.restY;
+            p.z = p.pz = cz + rz * u * cp.restX * (cp.cols - 1);
+          }
+          cp.init = true;
+        }
+        // pin the top row to the shoulder line
+        for (let c = 0; c < cp.cols; c++) {
+          const p = cp.pts[c];
+          const u = (c / (cp.cols - 1) - 0.5);
+          p.x = cx + rx * u * cp.restX * (cp.cols - 1);
+          p.y = cy;
+          p.z = cz + rz * u * cp.restX * (cp.cols - 1);
+        }
+        for (const p of cp.pts) {
+          if (p.pin) continue;
+          const wx = this._wind.x * windCatch - vx * 0.05;
+          const wz = this._wind.z * windCatch - vz * 0.05;
+          const nx = p.x + (p.x - p.px) * 0.98 + wx * dt * dt * 60;
+          const ny = p.y + (p.y - p.py) * 0.98 + (-9.8 * 0.62 - vy * 0.03) * dt * dt * 60;
+          const nz = p.z + (p.z - p.pz) * 0.98 + wz * dt * dt * 60;
+          p.px = p.x; p.py = p.y; p.pz = p.z;
+          p.x = nx; p.y = Math.max(0.06, ny); p.z = nz;
+        }
+        // structural + shear constraints
+        for (let k = 0; k < 3; k++) {
+          for (let r = 0; r < cp.rows; r++) for (let c = 0; c < cp.cols; c++) {
+            const i = r * cp.cols + c, p = cp.pts[i];
+            if (c < cp.cols - 1) this._dist(p, cp.pts[i + 1], cp.restX);
+            if (r < cp.rows - 1) this._dist(p, cp.pts[i + cp.cols], cp.restY);
+            if (c < cp.cols - 1 && r < cp.rows - 1) this._dist(p, cp.pts[i + cp.cols + 1], Math.hypot(cp.restX, cp.restY));
+          }
+        }
+        const arr = cp.pos.array;
+        for (let i = 0; i < cp.pts.length; i++) { const p = cp.pts[i]; arr[i * 3] = p.x; arr[i * 3 + 1] = p.y; arr[i * 3 + 2] = p.z; }
+        cp.pos.needsUpdate = true;
+        cp.geo.computeVertexNormals();
+      }
+      // ── procedural body: velocity lean + idle breathing on the free model root ──
+      const m = e.char.model;
+      if (m) {
+        const calm = e.alive && (e.state === 'idle' || e.state === 'walk' || e.state === 'run') && !(e._lockedState && e._lockedState());
+        const speed = Math.hypot(vx, vz);
+        let tLeanX = 0, tLeanZ = 0, tBreath = 0;
+        if (calm) {
+          // lean into the run: forward pitch from speed, roll from turning
+          const fwdDot = vx * fx + vz * fz;
+          tLeanX = clamp(fwdDot * 0.012, -0.16, 0.2);
+          tLeanZ = clamp(-(vx * rx + vz * rz) * 0.01, -0.12, 0.12);
+          if (e.state === 'idle') tBreath = Math.sin(t * 1.7 + (e.id ? e.id.length : 0)) * 0.012;
+        }
+        const lk = Math.min(1, dt * 8);
+        rig.leanX += (tLeanX - rig.leanX) * lk;
+        rig.leanZ += (tLeanZ - rig.leanZ) * lk;
+        rig.breath += (tBreath - rig.breath) * lk;
+        m.rotation.x = rig.leanX;
+        m.rotation.z = rig.leanZ;
+        m.position.y = rig.breath;
+      }
+    }
+  },
+  _dist(a, b, rest) {
+    let dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    const d = Math.hypot(dx, dy, dz) || 1e-5;
+    const diff = (d - rest) / d * 0.5;
+    const ox = dx * diff, oy = dy * diff, oz = dz * diff;
+    if (!a.pin) { a.x += ox; a.y += oy; a.z += oz; }
+    if (!b.pin) { b.x -= ox; b.y -= oy; b.z -= oz; }
+  },
+  clear() { for (let i = this.rigs.length - 1; i >= 0; i--) this.detach(this.rigs[i].e); },
+};
+const _smV = new THREE.Vector3(), _smA = new THREE.Vector3(), _smB = new THREE.Vector3(), _smC = new THREE.Vector3();
 
 // ─── FRACTURE: buildings shed pre-fractured chunks as rigid bodies ──────────
 // Called from TRIGGER EVENTS (earthquake channel, rock quad slam, lightning
@@ -2203,6 +2499,42 @@ const Voice = {
       if (this._v) u.voice = this._v;
       u.rate = 1.02; u.pitch = 1.02; u.volume = 0.95;
       speechSynthesis.speak(u);
+    } catch (e) {}
+  },
+  // ── Phase 3 combat voices. Hurt/death are immediate synthesized grunts (no
+  //    TTS latency, throttled so a flurry of hits never stacks into noise).
+  //    Callouts are short spoken battle cries on the big abilities, rate-limited.
+  _hurtT: 0, _callT: 0,
+  hurt() {
+    const now = performance.now();
+    if (now - this._hurtT < 650) return;
+    this._hurtT = now;
+    if (typeof SFX !== 'undefined') SFX.grunt(false);
+  },
+  death() {
+    if (typeof SFX !== 'undefined') SFX.grunt(true);
+  },
+  callout(elem, move) {
+    if (!this.enabled) return;
+    const now = performance.now();
+    if (now - this._callT < 5200) return;
+    this._callT = now;
+    const cries = {
+      fire: ['Burn!', 'Feel the flame!', 'Inferno!'],
+      water: ['Drown!', 'Tide turn!', 'Frozen solid!'],
+      earth: ['Crush!', 'Earth quake!', 'Stone break!'],
+      air: ['Scatter!', 'Cyclone!', 'Wind shear!'],
+      electric: ['Shock!', 'Lightning!', 'Feel the current!'],
+      ice: ['Freeze!', 'Shatter!', 'Ice cold!'],
+    };
+    const list = cries[elem] || cries.fire;
+    const line = list[Math.floor(Math.random() * list.length)];
+    if (!('speechSynthesis' in window)) return;
+    try {
+      const u = new SpeechSynthesisUtterance(line);
+      if (this._v) u.voice = this._v;
+      u.rate = 1.12; u.pitch = 0.92; u.volume = 0.8;
+      speechSynthesis.speak(u);   // queues, never cancels the element narration
     } catch (e) {}
   },
 };
@@ -4157,6 +4489,12 @@ const GRADE_SHADER = {
     uGrain: { value: 0.018 },
     uShadow: { value: new THREE.Vector3(0.93, 0.97, 1.06) },   // cool shadows
     uHigh: { value: new THREE.Vector3(1.05, 1.0, 0.94) },      // warm highlights
+    // ── Phase 3 game-feel: a decaying impact impulse. uImpulse 0→1 punches the
+    //    grade on a landed hit (contrast kick + element-tinted radial flash +
+    //    a hair of chromatic aberration); uHit is a directional screen recoil.
+    uImpulse: { value: 0 },
+    uImpulseColor: { value: new THREE.Vector3(1, 0.7, 0.35) },
+    uHit: { value: new THREE.Vector2(0, 0) },
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
@@ -4166,16 +4504,29 @@ const GRADE_SHADER = {
     uniform sampler2D tDiffuse;
     uniform vec2 uRes; uniform float uTime, uVignette, uSat, uContrast, uGrain;
     uniform vec3 uShadow, uHigh;
+    uniform float uImpulse; uniform vec3 uImpulseColor; uniform vec2 uHit;
     varying vec2 vUv;
     void main() {
-      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      vec2 uv = vUv + uHit;                                  // directional recoil kick
+      vec3 c = texture2D(tDiffuse, uv).rgb;
+      // chromatic aberration on impact — the frame splits a hair at the edges
+      float ab = uImpulse * 0.006;
+      if (ab > 0.0001) {
+        vec2 dir = (uv - 0.5);
+        c.r = texture2D(tDiffuse, uv + dir * ab).r;
+        c.b = texture2D(tDiffuse, uv - dir * ab).b;
+      }
       float l = dot(c, vec3(0.299, 0.587, 0.114));
       c *= mix(uShadow, uHigh, smoothstep(0.0, 1.0, l));   // split tone
       c = mix(vec3(l), c, uSat);                            // saturation
-      c = (c - 0.5) * uContrast + 0.5;                      // contrast
+      float con = uContrast + uImpulse * 0.16;              // impact contrast punch
+      c = (c - 0.5) * con + 0.5;                            // contrast
       vec2 d = vUv - 0.5;
       float vig = smoothstep(0.95, 0.32, length(d) * 1.18); // 1 centre → 0 corner
-      c *= mix(1.0, vig, uVignette);
+      c *= mix(1.0, vig, uVignette + uImpulse * 0.22);      // hit tightens the vignette
+      // element-tinted radial flash blooming from the centre on a landed hit
+      float radial = smoothstep(0.85, 0.0, length(d));
+      c += uImpulseColor * uImpulse * radial * 0.30;
       float g = fract(sin(dot(vUv * uRes + uTime * 60.0, vec2(12.9898, 78.233))) * 43758.5453);
       c += (g - 0.5) * uGrain;
       gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
@@ -4919,7 +5270,7 @@ const VFX = {
     // flash light pool — ALWAYS visible (intensity 0 when idle).
     // Toggling light visibility changes the shader's light count and forces THREE to
     // recompile every material in the scene — that was the per-fireball stutter.
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 5; i++) {
       const l = new THREE.PointLight(0xffa050, 0, 22, 2);
       l.visible = true;
       scene.add(l);
@@ -5137,6 +5488,9 @@ const VFX = {
       _sv.x = Math.cos(a) * sp; _sv.y = up; _sv.z = Math.sin(a) * sp;
       this.droplet(_sp, _sv, rand(0.5, 0.95), rand(0.1, 0.26) * Math.min(1.5, power));
     }
+    this.flash(p, 15 * power, 0.22, 0x4fb6ff);
+    this.groundMark(p, 'water', 0.8 + 0.5 * power);
+    GameFeel.pulse('water', 0.16 * power);
     SFX.splash(p, Math.min(1.6, 0.7 + power * 0.4));
   },
   // ice SHATTER: pale shards + droplet mist (an ice object breaking apart)
@@ -5155,6 +5509,9 @@ const VFX = {
       _sv.x = Math.cos(a) * rand(1, 2.5); _sv.y = rand(0.5, 2); _sv.z = Math.sin(a) * rand(1, 2.5);
       this.droplet(_sp, _sv, rand(0.4, 0.7), rand(0.08, 0.18));
     }
+    this.flash(p, 16 * power, 0.22, 0x9fe6ff);
+    this.groundMark(p, 'ice', 0.7 + 0.4 * power);
+    GameFeel.pulse('ice', 0.16 * power);
     SFX.iceShatter(p, Math.min(1.5, 0.7 + power * 0.35));
   },
   // the ICE SWORD SLASH: a white crescent arc swings through the projectile —
@@ -5210,18 +5567,20 @@ const VFX = {
       _sv.x = Math.cos(a) * Math.cos(el) * sp; _sv.y = Math.sin(el) * sp; _sv.z = Math.sin(a) * Math.cos(el) * sp;
       this.fire(_sp, _sv, rand(0.2, 0.42), 0.16, { grow: 0.4, turb: 0.5, buoy: -1.2, color: [1, 0.85, 0.45] });
     }
-    this.flash(p, 26 * power, 0.28);
+    this.flash(p, 26 * power, 0.28, 0xff7a2a);
     this.scorch(p, 0.9 + 0.5 * power);
+    GameFeel.pulse('fire', 0.2 * power);
     if (!silent) {
       SFX.explosion(p, power);
       addShake(0.28 * power);
     }
   },
 
-  flash(p, intensity, dur) {
+  flash(p, intensity, dur, color = 0xffa050) {
     if (!this.lightsOn) return;
     const f = this.flashes.find((x) => x.t <= 0) || this.flashes[0];
     f.light.position.set(p.x, p.y + 0.2, p.z);
+    f.light.color.setHex(color);
     f.light.intensity = intensity;
     f.t = dur; f.dur = dur;
   },
@@ -5230,9 +5589,33 @@ const VFX = {
     const d = this.decals[this.decalIdx++ % this.decals.length];
     d.mesh.position.set(p.x, 0.03 + (this.decalIdx % 18) * 0.0012, p.z);
     d.mesh.scale.setScalar(r);
+    d.mesh.material.color.setHex(0x120b06);
     d.mesh.material.opacity = 0.5;
     d.mesh.visible = true;
+    d.peak = 0.5;
     d.t = 9;
+  },
+
+  // Phase 3 environmental reactions: each element leaves its own mark on the
+  // ground — fire scorches, earth cracks dirt, water pools wet, ice frosts,
+  // electric chars. Reuses the pooled decals with a per-kind tint + lifetime.
+  groundMark(p, kind, r) {
+    const cfg = {
+      fire: { col: 0x140a05, peak: 0.55, life: 12 },
+      earth: { col: 0x241a12, peak: 0.5, life: 11 },
+      water: { col: 0x0d2730, peak: 0.4, life: 7 },
+      ice: { col: 0xcdeef5, peak: 0.28, life: 6 },
+      electric: { col: 0x181206, peak: 0.5, life: 9 },
+      air: { col: 0x33332b, peak: 0.2, life: 4 },
+    }[kind] || { col: 0x120b06, peak: 0.5, life: 9 };
+    const d = this.decals[this.decalIdx++ % this.decals.length];
+    d.mesh.position.set(p.x, 0.03 + (this.decalIdx % 18) * 0.0012, p.z);
+    d.mesh.scale.setScalar(r);
+    d.mesh.material.color.setHex(cfg.col);
+    d.mesh.material.opacity = cfg.peak;
+    d.mesh.visible = true;
+    d.peak = cfg.peak;
+    d.t = cfg.life;
   },
 
   // ------- fireball projectile (also AIR projectiles via opts.air) -------
@@ -5480,6 +5863,9 @@ const VFX = {
       _sp.x = p.x; _sp.y = Math.max(0.2, p.y); _sp.z = p.z;
       this.dust(_sp, _sv, rand(0.4, 0.8), rand(0.4, 0.9), { alpha: 0.3 });
     }
+    this.flash(p, 10 * power, 0.2, 0xbfe9d8);
+    this.groundMark(p, 'air', 0.7 + 0.4 * power);
+    GameFeel.pulse('air', 0.12 * power);
     SFX.whoosh(p, 0.7);
   },
 
@@ -6343,6 +6729,9 @@ const VFX = {
     this.bolts.push({ lines: [main, ...forks], ring, life: dur, ttl: dur });
     Impact.hitStop(0.22, 70);                       // impact frame: the strike has weight
     Impact.flash(burstX, burstY, burstZ, 0xffe98a);
+    GameFeel.pulse('electric', 0.4);
+    this.groundMark({ x: burstX, y: burstY, z: burstZ }, 'electric', 0.8);
+    if (typeof SFX !== 'undefined' && SFX.impact) SFX.impact('electric', { x: burstX, y: burstY, z: burstZ }, 1.1);
     Fracture.blast(target.x, target.z, 0.45);       // shrapnel off the nearest building face
   },
   updateBolts(dt) {
@@ -7185,7 +7574,9 @@ const VFX = {
       this.smoke(_sp, _sv, rand(0.3, 0.55), rand(0.18, 0.32), { alpha: 0.5, color: [0.32, 0.26, 0.2] });
     }
     this.spawnDebris(p, { n: 5, size: 0.12 + power * 0.14, color, power: 2.4 + power * 2 });
-    this.scorch(p, 0.4 + power * 0.5);
+    this.groundMark(p, 'earth', 0.5 + power * 0.6);
+    this.flash(p, 12 * (0.6 + power), 0.2, 0xc79a5b);
+    GameFeel.pulse('earth', 0.2 * (0.6 + power));
     SFX.rockBreak(p);
     addShake(0.12 + power * 0.12);
   },
@@ -8232,6 +8623,9 @@ const VFX = {
       _sv.x = Math.cos(a) * rand(2, 6); _sv.y = rand(2, 5); _sv.z = Math.sin(a) * rand(2, 6);
       this.shard(_sp, _sv, rand(0.4, 0.8), rand(0.08, 0.18), { grav: 7 });
     }
+    GameFeel.pulse('ice', 0.3);
+    this.flash({ x, y: 0.6, z }, 18, 0.24, 0x9fe6ff);
+    this.groundMark({ x, y: 0, z }, 'ice', 1.2);
   },
   frostNovaBlast(pos, R) {
     // the radial burst wearing frost: an icy shockwave ring + shard spray
@@ -8580,7 +8974,7 @@ const VFX = {
     }
     // decals fade
     for (const d of this.decals) {
-      if (d.t > 0) { d.t -= dt; if (d.t < 2) d.mesh.material.opacity = Math.max(0, d.t / 2) * 0.5; if (d.t <= 0) d.mesh.visible = false; }
+      if (d.t > 0) { d.t -= dt; const pk = d.peak || 0.5; if (d.t < 2) d.mesh.material.opacity = Math.max(0, d.t / 2) * pk; if (d.t <= 0) d.mesh.visible = false; }
     }
     // dmg numbers
     for (const d of this.dmgNums) {
@@ -11136,6 +11530,7 @@ class Entity {
     if (this.char && this.char.isAvatar) return;
     try {
       const keepYaw = this.holder.rotation.y;
+      if (typeof SecondaryMotion !== 'undefined') SecondaryMotion.detach(this);   // re-anchor to the new skeleton
       this.holder.remove(this.char.model);
       this.char = createCharacterModel(this._tint, { avatar: gltf });
       this.holder.add(this.char.model);
@@ -11344,6 +11739,7 @@ class Entity {
       const target = this.lightningStrikeAt(origin, c, aimPoint);
       this.cds.lightning = CFG.LT_CD;      // v2.12: the 9 s timer actually starts now
       SFX.lightningZap(this.pos);
+      if (this.local) { SFX.cast('electric', this.pos); Voice.callout('electric', 'lightning'); }
       addShake(0.35);
       this.setState('lightning', true);
       this.animator.play('lightning', { fade: 0.06, restart: true });           // chamber + thrust strike
@@ -11443,7 +11839,7 @@ class Entity {
     // attacks of level ≤ 4 burst on it, stronger ones pass through to the caster
     this._infTickT = CFG.INF_TICK_S; this._infAcc = {}; this._infAccT = 1;
     this._infBlastDone = false;
-    if (this.local) { Net.sendAbility({ kind: 'inferno' }); SFX.roar(this.pos); addShake(0.2); }
+    if (this.local) { Net.sendAbility({ kind: 'inferno' }); SFX.roar(this.pos); SFX.cast('fire', this.pos); Voice.callout('fire', 'inferno'); addShake(0.2); }
   }
 
   // ═══════════ EARTH (unlocked) ═══════════
@@ -11639,7 +12035,7 @@ class Entity {
     this.setState('cast', true);
     this.animator.play('cast', { fade: 0.07, restart: true, upper: true });
     this.actionTimer = 0.55; this.actionDur = 0.55;
-    if (this.local) { Net.sendAbility({ kind: 'tornado', p: [+tx.toFixed(2), +tz.toFixed(2)] }); addShake(0.16); }
+    if (this.local) { Net.sendAbility({ kind: 'tornado', p: [+tx.toFixed(2), +tz.toFixed(2)] }); SFX.cast('air', this.pos); Voice.callout('air', 'tornado'); addShake(0.16); }
   }
   // owner-side tornado damage: 1 every 1/15 s while the victim stays in reach —
   // step outside the funnel and the hurt stops (same reach rule as the inferno)
@@ -12068,7 +12464,7 @@ class Entity {
     Fracture.blast(this.pos.x, this.pos.z, 1.5);   // TRIGGER EVENT: the convulsion fractures the nearest building face
     this.actionDur = CFG.EQ_TIME;
     VFX.earthquakeStart(this.pos, CFG.EQ_RADIUS);
-    if (this.local) { Net.sendAbility({ kind: 'earthquake' }); addShake(0.3); }
+    if (this.local) { Net.sendAbility({ kind: 'earthquake' }); SFX.cast('earth', this.pos); Voice.callout('earth', 'earthquake'); addShake(0.3); }
   }
   endEarthquake(cancelled, wasRunning) {
     // wasRunning: the tick calls this right after _eqT crossed zero — pass true so
@@ -12996,6 +13392,7 @@ class Entity {
     VFX.detachDischargeCharge(this);
     if (this.plate) for (const sp of (this.plate.all || [this.plate.sprite])) sp.visible = false;
     SFX.ko(this.pos);
+    if (typeof SFX !== 'undefined') SFX.grunt(true, this.pos);   // Phase 3: a falling death cry
     Game.onEntityDeath(this, fromId);
     if (this.kind === 'dummy') this.respawnT = 3;
   }
@@ -14148,6 +14545,10 @@ const _up = new THREE.Vector3(0, 1, 0);
 function onProjectileHit(fb, target) {
   const owner = fb.ownerEnt;
   if (!owner) return;
+  const kind = fb.water ? 'water' : fb.air ? 'air' : 'fire';
+  const victimLocal = !!(target && (target.local || target === G.me));
+  GameFeel.impact(fb.pos, kind, 0.8 + (fb.dmg || 10) / 40, victimLocal);
+  if (victimLocal && typeof Voice !== 'undefined') Voice.hurt();
   Game.dealDamage(owner, target, fb.dmg, fb.kind || 'fireball', fb.pos);
 }
 
@@ -15056,6 +15457,83 @@ const SFX = {
       o.connect(g); g.connect(this.master);
       o.start(t); o.stop(t + 1.2);
     }
+  },
+
+  // ── Phase 3 combat audio: a layered impact = transient snap + weighty body
+  //    + an element-specific tail. victimLocal hits land heavier and deeper.
+  impact(kind, pos, power = 1, victimLocal = false) {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime, s = clamp(power, 0.3, 2.2);
+    const bus = this.out(pos);
+    // transient snap — the instant of contact
+    const sn = this.noise();
+    const sf = ctx.createBiquadFilter(); sf.type = 'highpass'; sf.frequency.value = 1600;
+    const sg = ctx.createGain(); sg.gain.setValueAtTime(0.26 * s, t); sg.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+    sn.connect(sf); sf.connect(sg); sg.connect(bus); sn.start(t); sn.stop(t + 0.08);
+    // weighty body thump
+    const o = ctx.createOscillator(); o.type = 'triangle';
+    o.frequency.setValueAtTime(150 * (victimLocal ? 0.8 : 1), t);
+    o.frequency.exponentialRampToValueAtTime(46, t + 0.16);
+    const og = ctx.createGain(); og.gain.setValueAtTime((victimLocal ? 0.5 : 0.34) * s, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    o.connect(og); og.connect(bus); o.start(t); o.stop(t + 0.22);
+    if (victimLocal) {   // a sub you feel in the chest when YOU eat the hit
+      const sub = ctx.createOscillator(); sub.type = 'sine';
+      sub.frequency.setValueAtTime(70, t); sub.frequency.exponentialRampToValueAtTime(30, t + 0.28);
+      const sg2 = ctx.createGain(); sg2.gain.setValueAtTime(0.4 * s, t); sg2.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+      sub.connect(sg2); sg2.connect(bus); sub.start(t); sub.stop(t + 0.32);
+    }
+    // element tail
+    const tl = this.noise(); const tf = ctx.createBiquadFilter(); const tg = ctx.createGain();
+    tl.connect(tf); tf.connect(tg); tg.connect(bus);
+    if (kind === 'fire') { tf.type = 'bandpass'; tf.Q.value = 0.7; tf.frequency.setValueAtTime(900, t); tf.frequency.exponentialRampToValueAtTime(2600, t + 0.25); tg.gain.setValueAtTime(0.2 * s, t); tg.gain.exponentialRampToValueAtTime(0.001, t + 0.3); tl.start(t); tl.stop(t + 0.32); }
+    else if (kind === 'water') { tf.type = 'lowpass'; tf.frequency.setValueAtTime(2400, t); tf.frequency.exponentialRampToValueAtTime(400, t + 0.3); tg.gain.setValueAtTime(0.24 * s, t); tg.gain.exponentialRampToValueAtTime(0.001, t + 0.34); tl.start(t); tl.stop(t + 0.36); }
+    else if (kind === 'earth') { tf.type = 'lowpass'; tf.frequency.setValueAtTime(600, t); tf.frequency.exponentialRampToValueAtTime(120, t + 0.28); tg.gain.setValueAtTime(0.3 * s, t); tg.gain.exponentialRampToValueAtTime(0.001, t + 0.3); tl.start(t); tl.stop(t + 0.32); }
+    else if (kind === 'air') { tf.type = 'bandpass'; tf.Q.value = 1.2; tf.frequency.setValueAtTime(500, t); tf.frequency.exponentialRampToValueAtTime(1800, t + 0.22); tg.gain.setValueAtTime(0.18 * s, t); tg.gain.exponentialRampToValueAtTime(0.001, t + 0.26); tl.start(t); tl.stop(t + 0.28); }
+    else if (kind === 'electric') { tf.type = 'highpass'; tf.frequency.value = 2600; tg.gain.setValueAtTime(0.22 * s, t); tg.gain.exponentialRampToValueAtTime(0.001, t + 0.18); tl.start(t); tl.stop(t + 0.2);
+      const z = ctx.createOscillator(); z.type = 'square'; z.frequency.setValueAtTime(1800, t); z.frequency.exponentialRampToValueAtTime(220, t + 0.14); const zg = ctx.createGain(); zg.gain.setValueAtTime(0.14 * s, t); zg.gain.exponentialRampToValueAtTime(0.001, t + 0.16); z.connect(zg); zg.connect(bus); z.start(t); z.stop(t + 0.18); }
+    else { tf.type = 'highpass'; tf.frequency.value = 3000; tg.gain.setValueAtTime(0.16 * s, t); tg.gain.exponentialRampToValueAtTime(0.001, t + 0.22); tl.start(t); tl.stop(t + 0.24);
+      for (const fr of [1560, 2340]) { const c = ctx.createOscillator(); c.type = 'sine'; c.frequency.value = fr; const cg = ctx.createGain(); cg.gain.setValueAtTime(0.08 * s, t); cg.gain.exponentialRampToValueAtTime(0.001, t + 0.4); c.connect(cg); cg.connect(bus); c.start(t); c.stop(t + 0.42); } }
+  },
+
+  // synthesized combat voice — a formant-shaped vocal burst (no TTS latency).
+  // death=true → a longer falling cry; otherwise a short sharp grunt.
+  grunt(death = false, pos = null) {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const bus = pos ? this.out(pos) : this.master;
+    const dur = death ? 0.72 : 0.2;
+    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    const f0 = death ? 210 : 150, f1 = death ? 58 : 88;
+    o.frequency.setValueAtTime(f0 * rand(0.92, 1.08), t);
+    o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    // two formant bandpasses give it a throaty "ah" character
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(death ? 0.3 : 0.24, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    const bp1 = ctx.createBiquadFilter(); bp1.type = 'bandpass'; bp1.frequency.value = 620; bp1.Q.value = 4;
+    const bp2 = ctx.createBiquadFilter(); bp2.type = 'bandpass'; bp2.frequency.value = 1180; bp2.Q.value = 5;
+    const mix = ctx.createGain(); mix.gain.value = 0.6;
+    o.connect(bp1); o.connect(bp2); bp1.connect(g); bp2.connect(mix); mix.connect(g);
+    g.connect(bus);
+    o.start(t); o.stop(t + dur + 0.02);
+    // breath noise under the cry
+    const n = this.noise(); const nf = ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 900; nf.Q.value = 0.8;
+    const ng = ctx.createGain(); ng.gain.setValueAtTime(death ? 0.1 : 0.07, t); ng.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    n.connect(nf); nf.connect(ng); ng.connect(bus); n.start(t); n.stop(t + dur);
+  },
+
+  // anticipation swell before a big cast — a rising breath of the element
+  cast(elem, pos) {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const bus = pos ? this.out(pos) : this.master;
+    const n = this.noise(); const f = ctx.createBiquadFilter(); const g = ctx.createGain();
+    const base = { fire: 300, water: 700, earth: 160, air: 900, electric: 1400, ice: 1800 }[elem] || 400;
+    f.type = 'bandpass'; f.Q.value = 1.1;
+    f.frequency.setValueAtTime(base, t); f.frequency.exponentialRampToValueAtTime(base * 2.4, t + 0.28);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.14, t + 0.1); g.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+    n.connect(f); f.connect(g); g.connect(bus); n.start(t); n.stop(t + 0.36);
   },
 };
 
@@ -16840,6 +17318,7 @@ const Game = {
     // scorch decals: a fresh match starts on CLEAN ground — the last match's
     // burn marks otherwise stayed baked into the arena
     for (const d of VFX.decals) { d.t = 99; d.mesh.visible = false; d.mesh.material.opacity = 0; }
+    if (typeof SecondaryMotion !== 'undefined') SecondaryMotion.clear();   // hair/cape rigs rebuild for the new round
     for (const d of VFX.debris) { G.scene.remove(d.mesh); d.mat.dispose(); }
     VFX.debris = [];
     // air leftovers: tornadoes (with the attacks they swallowed orbiting inside)
@@ -19433,6 +19912,7 @@ const Game = {
       if (G.lakeWaterMat) G.lakeWaterMat.uniforms.uTime.value = G.time;   // realistic lake surface animation
       Ambience.update(dt);             // v6.0: wind / city / water / birds bed
       Trails.update(dt);               // pooled ability ribbons
+      SecondaryMotion.update(dt);      // Phase 3: verlet hair + cloth cape + procedural lean/breath
       Flight.update(dt);               // flight upkeep + palm flames / wind helix
       Electric.update(dt);             // dynamic arc re-jitter (25 Hz)
       CityTraffic.update(dt);          // v5.0: the traffic actually drives the streets
@@ -19534,6 +20014,7 @@ const Game = {
     }
 
     VFX.update(dt);
+    GameFeel.update(dtRaw);          // Phase 3: impact impulse + screen recoil decay (real time)
     this.projectileCollisions();     // attack-vs-attack collision levels + ring pen
     CamCtl.update(dt);
   },
@@ -20593,7 +21074,7 @@ const Cloud = {
 // go
 addEventListener('DOMContentLoaded', () => Game.boot());
 // debug handle (also useful from devtools console)
-window.ELEM = { G, Game, VFX, Net, UI, CFG, CamCtl, Input, Bot, DIFF, RTCSession, CombinedSession, LocalSession, OnlineSession, retargetGameClipsToAvatar, createAvatarCharacterModel, loadAvatarGLTF, ElemPreview, Voice, SFX, CityKit, TimeOfDay, Ambience, PropDamage, WaterFX, Lake, Fracture, BuildingDamage, LampGlow };
+window.ELEM = { G, Game, VFX, Net, UI, CFG, CamCtl, Input, Bot, DIFF, RTCSession, CombinedSession, LocalSession, OnlineSession, retargetGameClipsToAvatar, createAvatarCharacterModel, loadAvatarGLTF, ElemPreview, Voice, SFX, CityKit, TimeOfDay, Ambience, PropDamage, WaterFX, Lake, Fracture, BuildingDamage, LampGlow, GameFeel, SecondaryMotion, Trails, Impact, Electric };
 
 
 </script>
