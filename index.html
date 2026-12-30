@@ -4183,6 +4183,100 @@ const GRADE_SHADER = {
   `,
 };
 
+// ── REALISTIC LAKE WATER: deep blue-teal body, animated normal ripples,
+//    specular sun glint, fresnel sky reflection and a soft foam waterline.
+//    Outputs LINEAR color (OutputPass applies ACES + sRGB), like the sky dome.
+const LAKE_WATER_SHADER = {
+  vertex: /* glsl */`
+    varying vec3 vWorldPos;
+    void main(){
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vWorldPos = wp.xyz;
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }`,
+  fragment: /* glsl */`
+    precision highp float;
+    uniform float uTime, uLevel;
+    uniform vec3 uSunDir, uSunColor, uDeep, uShallow, uSkyTop, uSkyHorizon, uFoam;
+    uniform vec4 uLake;                 // cx, cz, rx, rz
+    varying vec3 vWorldPos;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p){
+      vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.0-2.0*f);
+      return mix(mix(hash(i), hash(i+vec2(1,0)), u.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), u.x), u.y);
+    }
+    float waveH(vec2 p, float t){
+      float h = 0.0;
+      h += sin(p.x*1.7 + t*1.05)*0.022;
+      h += sin(p.y*2.2 - t*1.35)*0.018;
+      h += sin((p.x+p.y)*3.0 + t*1.85)*0.011;
+      h += sin((p.x-p.y)*4.6 - t*2.25)*0.007;
+      h += noise(p*2.6 + vec2(t*0.25, -t*0.18))*0.016;
+      h += noise(p*6.5 - vec2(t*0.4, t*0.3))*0.006;
+      return h;
+    }
+    vec3 waterNormal(vec2 p, float t){
+      float e = 0.045;
+      float h  = waveH(p, t);
+      float hx = waveH(p+vec2(e,0.0), t);
+      float hy = waveH(p+vec2(0.0,e), t);
+      return normalize(vec3(-(hx-h)/e, 1.0, -(hy-h)/e));
+    }
+    void main(){
+      vec3 N = waterNormal(vWorldPos.xz, uTime);
+      vec3 V = normalize(cameraPosition - vWorldPos);
+      vec2 d = (vWorldPos.xz - uLake.xy) / uLake.zw;
+      float nr = length(d);                       // 0 centre → 1 shore
+      float depth = clamp(1.0 - nr, 0.0, 1.0);
+      vec3 base = mix(uShallow, uDeep, smoothstep(0.0, 0.72, depth));
+      float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+      fres = clamp(fres, 0.03, 1.0);
+      vec3 R = reflect(-V, N);
+      vec3 sky = mix(uSkyHorizon, uSkyTop, clamp(R.y*0.5+0.5, 0.0, 1.0));
+      vec3 H = normalize(uSunDir + V);
+      float ndh = max(dot(N, H), 0.0);
+      vec3 glint = uSunColor * (pow(ndh, 260.0)*1.7 + pow(ndh, 48.0)*0.22);
+      vec3 col = mix(base, sky, fres*0.85);
+      col += glint;
+      col += uShallow * (1.0-depth) * 0.10;       // shallow subsurface lift
+      float fn = noise(vWorldPos.xz*5.5 + vec2(uTime*0.45, -uTime*0.3));
+      float foam = smoothstep(0.90, 1.0, nr) * smoothstep(0.38, 0.78, fn);
+      foam += smoothstep(0.982, 1.0, nr) * 0.55;  // bright waterline
+      col = mix(col, uFoam, clamp(foam, 0.0, 0.85));
+      float alpha = clamp(mix(0.84, 0.95, depth) + fres*0.05, 0.0, 0.97);
+      gl_FragColor = vec4(col, alpha);
+    }`,
+};
+function makeLakeWaterMat(lake) {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 }, uLevel: { value: lake ? lake.level : -0.45 },
+      uSunDir: { value: new THREE.Vector3(0.62, 0.55, -0.56).normalize() },
+      uSunColor: { value: new THREE.Color(0xffdcae) },
+      uDeep: { value: new THREE.Color(0x0a3a4d) },
+      uShallow: { value: new THREE.Color(0x1f7f92) },
+      uSkyTop: { value: new THREE.Color(0x4f7ec4) },
+      uSkyHorizon: { value: new THREE.Color(0xd9b98c) },
+      uFoam: { value: new THREE.Color(0xeaf6f8) },
+      uLake: { value: new THREE.Vector4(lake ? lake.x : 0, lake ? lake.z : 0, lake ? lake.rx : 1, lake ? lake.rz : 1) },
+    },
+    vertexShader: LAKE_WATER_SHADER.vertex,
+    fragmentShader: LAKE_WATER_SHADER.fragment,
+  });
+  return mat;
+}
+// keep the water in step with the active time-of-day preset
+function syncLakeWater() {
+  const m = G.lakeWaterMat; if (!m) return;
+  const p = TimeOfDay.presets[TimeOfDay.current] || TimeOfDay.presets.golden;
+  const u = m.uniforms;
+  if (G._sunDir) u.uSunDir.value.copy(G._sunDir);
+  u.uSunColor.value.setHex(p.sunCol);
+  u.uSkyTop.value.setHex(p.top);
+  u.uSkyHorizon.value.setHex(p.mid);
+}
+
 // ── TIME OF DAY: lighting/atmosphere presets (golden hour is the default) ───
 // Each preset retunes the sun, hemisphere fill, sky gradient, fog, bloom and
 // grade tint together so the whole frame shifts mood coherently. The shadow
@@ -4222,6 +4316,7 @@ const TimeOfDay = {
     if (G.bloomPass) G.bloomPass.strength = p.bloom;
     if (G.renderer) G.renderer.toneMappingExposure = p.exp;
     if (G.gradePass) { G.gradePass.uniforms.uShadow.value.set(...p.shadow); G.gradePass.uniforms.uHigh.value.set(...p.high); }
+    syncLakeWater();
   },
 };
 
@@ -9008,23 +9103,34 @@ async function fetchBytes(url, timeoutMs) {
 // If the GLB is missing or fails to parse, every prop falls back to its box /
 // cylinder primitive and the city still builds instantly.
 const CityKit = {
-  geo: {}, ready: false, _loading: null,
+  geo: {}, mat: {}, ready: false, _loading: null,
   load() {
     if (this.ready) return Promise.resolve();
     if (this._loading) return this._loading;
     this._loading = (async () => {
       try {
-        const buf = await fetchBytes('assets/city-kit.glb', 15000);
+        const buf = await fetchBytes('models/city-kit.glb', 15000);
         if (!buf) return;
         const loader = makeGLTFLoader();
         const gltf = await new Promise((res, rej) => loader.parse(buf, '', res, rej));
-        gltf.scene.traverse((o) => { if (o.isMesh && o.geometry) this.geo[o.name] = o.geometry; });
+        gltf.scene.traverse((o) => {
+          if (o.isMesh && o.geometry) {
+            this.geo[o.name] = o.geometry;
+            if (o.material) this.mat[o.name] = o.material;   // baked PBR materials ride along
+          }
+        });
         this.ready = true;
       } catch (e) { console.warn('[citykit] primitives fallback:', e && e.message); }
     })();
     return this._loading;
   },
   g(name) { return this.geo[name] || null; },
+  m(name) { return this.mat[name] || null; },
+  // textured kit part when present, else the primitive + flat material fallback
+  inst(name, fallbackGeo, fallbackMat, count) {
+    const g = this.geo[name], m = this.mat[name];
+    return new THREE.InstancedMesh(g || fallbackGeo, (g && m) ? m : fallbackMat, count);
+  },
 };
 
 // Raw bytes for a pending export: decode a dataURL inline export, otherwise
@@ -9469,7 +9575,17 @@ function buildCityIntoScene(radius) {
   }, 24, 24), roughness: 1 });
 
   // ── ground ─────────────────────────────────────────────────────────────────
-  const outer = new THREE.Mesh(new THREE.CircleGeometry(340, 56), outerMat);
+  // The green-belt disc carries the SAME ellipse hole as the asphalt — otherwise
+  // it plugs the basin at y=-0.06 and hides the water (-0.45) and bed below.
+  const outerShape = new THREE.Shape();
+  outerShape.absarc(0, 0, 340, 0, Math.PI * 2, false);
+  const outerHole = new THREE.Path();
+  outerHole.absellipse(LAKE.x, -LAKE.z, LAKE.rx, LAKE.rz, 0, Math.PI * 2, true);   // shape Y → world −Z
+  outerShape.holes.push(outerHole);
+  const outerGeo = new THREE.ShapeGeometry(outerShape, 64);
+  { const ouv = outerGeo.attributes.uv, opos = outerGeo.attributes.position, D = 680;
+    for (let i = 0; i < ouv.count; i++) ouv.setXY(i, opos.getX(i) / D + 0.5, opos.getY(i) / D + 0.5); }
+  const outer = new THREE.Mesh(outerGeo, outerMat);
   outer.rotation.x = -Math.PI / 2; outer.position.y = -0.06; outer.receiveShadow = true;
   grp.add(outer);
   // v6.0: the asphalt disc carries a real ELLIPSE HOLE where the lake sits —
@@ -9502,9 +9618,13 @@ function buildCityIntoScene(radius) {
     const bed = new THREE.Mesh(new THREE.CircleGeometry(1, 48), bedMat);
     bed.rotation.x = -Math.PI / 2; bed.scale.set(LAKE.rx * 0.78, LAKE.rz * 0.78, 1);
     bed.position.set(LAKE.x, LAKE.bed, LAKE.z); bed.receiveShadow = true;
-    const surf = new THREE.Mesh(new THREE.CircleGeometry(1, 56), waterMat);
+    const lakeWaterMat = makeLakeWaterMat(LAKE);
+    G.lakeWaterMat = lakeWaterMat;
+    const surf = new THREE.Mesh(new THREE.CircleGeometry(1, 72), lakeWaterMat);
     surf.rotation.x = -Math.PI / 2; surf.scale.set(LAKE.rx * 0.99, LAKE.rz * 0.99, 1);
     surf.position.set(LAKE.x, LAKE.level, LAKE.z);
+    surf.renderOrder = 1;
+    syncLakeWater();
     const shore = new THREE.Mesh(new THREE.RingGeometry(0.985, 1.05, 56), stoneMat);
     shore.rotation.x = -Math.PI / 2; shore.scale.set(LAKE.rx, LAKE.rz, 1);
     shore.position.set(LAKE.x, 0.035, LAKE.z); shore.receiveShadow = true;
@@ -9779,8 +9899,8 @@ function buildCityIntoScene(radius) {
       }
     }
     const n = lampSpots.length;
-    const poles = new THREE.InstancedMesh(CityKit.g('lamp_pole') || new THREE.CylinderGeometry(0.09, 0.13, 4.7, 6), lampPoleMat, n);
-    const heads = new THREE.InstancedMesh(CityKit.g('lamp_head') || new THREE.BoxGeometry(0.55, 0.2, 0.26), lampHeadMat, n);
+    const poles = CityKit.inst('lamp_pole', new THREE.CylinderGeometry(0.09, 0.13, 4.7, 6), lampPoleMat, n);
+    const heads = CityKit.inst('lamp_head', new THREE.BoxGeometry(0.55, 0.2, 0.26), lampHeadMat, n);
     lampSpots.forEach((s, i) => {
       _q.identity();
       _m4.compose(new THREE.Vector3(s[0], 2.35, s[1]), _q, _one);
@@ -9803,9 +9923,9 @@ function buildCityIntoScene(radius) {
   // ── trees (instanced trunk + two canopy layers, per-instance greens) ───────
   {
     const n = treeSpots.length;
-    const trunks = new THREE.InstancedMesh(CityKit.g('tree_trunk') || new THREE.CylinderGeometry(0.14, 0.2, 2.3, 6), trunkMat, n);
-    const c1 = new THREE.InstancedMesh(CityKit.g('tree_canopy1') || new THREE.IcosahedronGeometry(1.55, 0), leafMat, n);
-    const c2 = new THREE.InstancedMesh(CityKit.g('tree_canopy2') || new THREE.IcosahedronGeometry(1.05, 0), leafMat, n);
+    const trunks = CityKit.inst('tree_trunk', new THREE.CylinderGeometry(0.14, 0.2, 2.3, 6), trunkMat, n);
+    const c1 = CityKit.inst('tree_canopy1', new THREE.IcosahedronGeometry(1.55, 0), leafMat, n);
+    const c2 = CityKit.inst('tree_canopy2', new THREE.IcosahedronGeometry(1.05, 0), leafMat, n);
     const greens = [0x4d7a3a, 0x5c8a40, 0x3f6d33, 0x6b9448, 0x55803d];
     treeSpots.forEach((s, i) => {
       const sc = s[2], tx = s[0], tz = s[1], ty = s[4] || 0;   // v6.0: planter trees stand 0.5 m up
@@ -9848,10 +9968,10 @@ function buildCityIntoScene(radius) {
       }
     }
     if (carSpots.length) {
-      const bodiesIM = new THREE.InstancedMesh(CityKit.g('car_body') || new THREE.BoxGeometry(4.1, 1.05, 1.85), carBodyMat, carSpots.length);
-      const cabinsIM = new THREE.InstancedMesh(CityKit.g('car_cabin') || new THREE.BoxGeometry(2.15, 0.78, 1.62), carGlassMat, carSpots.length);
+      const bodiesIM = CityKit.inst('car_body', new THREE.BoxGeometry(4.1, 1.05, 1.85), carBodyMat, carSpots.length);
+      const cabinsIM = CityKit.inst('car_cabin', new THREE.BoxGeometry(2.15, 0.78, 1.62), carGlassMat, carSpots.length);
       const wheelGeo = CityKit.g('car_wheels');
-      const wheelsIM = wheelGeo ? new THREE.InstancedMesh(wheelGeo, new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.85, metalness: 0.1 }), carSpots.length) : null;
+      const wheelsIM = wheelGeo ? new THREE.InstancedMesh(wheelGeo, CityKit.m('car_wheels') || new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.85, metalness: 0.1 }), carSpots.length) : null;
       carSpots.forEach((s, i) => {
         // axis 0 → parked on a z-running road: the car's length runs along Z
         const yaw = s[2] === 0 ? Math.PI / 2 : 0;
@@ -9946,7 +10066,7 @@ function buildCityIntoScene(radius) {
     }
     if (benchSpots.length) {
       const benchMat = new THREE.MeshStandardMaterial({ color: 0x6a4e34, roughness: 0.9 });
-      const benches = new THREE.InstancedMesh(CityKit.g('bench') || new THREE.BoxGeometry(1.7, 0.42, 0.5), benchMat, benchSpots.length);
+      const benches = CityKit.inst('bench', new THREE.BoxGeometry(1.7, 0.42, 0.5), benchMat, benchSpots.length);
       benchSpots.forEach((s, i) => {
         _e.set(0, s[2], 0); _q.setFromEuler(_e);
         _m4.compose(new THREE.Vector3(s[0], 0.32, s[1]), _q, _one);
@@ -9963,7 +10083,7 @@ function buildCityIntoScene(radius) {
     }
     if (binSpots.length) {
       const binMat = new THREE.MeshStandardMaterial({ color: 0x3c4a3e, roughness: 0.8, metalness: 0.2 });
-      const bins = new THREE.InstancedMesh(CityKit.g('bin') || new THREE.CylinderGeometry(0.3, 0.26, 0.85, 8), binMat, binSpots.length);
+      const bins = CityKit.inst('bin', new THREE.CylinderGeometry(0.3, 0.26, 0.85, 8), binMat, binSpots.length);
       binSpots.forEach((s, i) => {
         _q.identity();
         _m4.compose(new THREE.Vector3(s[0], 0.43, s[1]), _q, _one);
@@ -9980,7 +10100,7 @@ function buildCityIntoScene(radius) {
     }
     if (hydSpots.length) {
       const hydMat = new THREE.MeshStandardMaterial({ color: 0xb3342c, roughness: 0.6, metalness: 0.3 });
-      const hyds = new THREE.InstancedMesh(CityKit.g('hydrant') || new THREE.CylinderGeometry(0.14, 0.18, 0.6, 8), hydMat, hydSpots.length);
+      const hyds = CityKit.inst('hydrant', new THREE.CylinderGeometry(0.14, 0.18, 0.6, 8), hydMat, hydSpots.length);
       hydSpots.forEach((s, i) => {
         _q.identity();
         _m4.compose(new THREE.Vector3(s[0], 0.3, s[1]), _q, _one);
@@ -12138,8 +12258,33 @@ class Entity {
     if (this.stam < CFG.JUMP_COST) { if (this.local) UI.flashStam(); return; }
     this.stam -= CFG.JUMP_COST;
     this.stamDelay = CFG.STAM_DELAY;
-    this.vel.y = this.swimming ? CFG.JUMP_V * 1.05 : CFG.JUMP_V;   // v6.0: a dolphin leap out of the water
-    if (this.swimming) WaterFX.splash({ x: this.pos.x, z: this.pos.z }, 1.1);
+    if (this.swimming) {
+      // CLEAN WATER EXIT: a powerful leap up AND toward the nearest shore, with a
+      // short buoyancy grace so the spring can't drag the body back under mid-leap.
+      const L = Lake.get();
+      let ox = 0, oz = 1;
+      if (L) {
+        ox = this.pos.x - L.x; oz = this.pos.z - L.z;
+        const ol = Math.hypot(ox, oz) || 1; ox /= ol; oz /= ol;   // radial outward → bank
+      }
+      // steer the leap toward the player's wish direction when they're steering
+      if (this.local) {
+        const mv = Input.getMove();
+        if (Math.hypot(mv.x, mv.z) > 0.2) {
+          const f = CamCtl.forwardFlat(_v1), r = _v2.set(-f.z, 0, f.x);
+          const wx = f.x * -mv.z + r.x * mv.x, wz = f.z * -mv.z + r.z * mv.x;
+          const wl = Math.hypot(wx, wz) || 1;
+          ox = wx / wl; oz = wz / wl;
+        }
+      }
+      this.vel.y = CFG.JUMP_V * 1.3;
+      this.vel.x = ox * 5.6; this.vel.z = oz * 5.6;
+      this._swimExitT = 0.9;                 // buoyancy off while the body clears the surface
+      this.swimming = false; this._wasSwim = false;
+      WaterFX.splash({ x: this.pos.x, z: this.pos.z }, 1.35);
+    } else {
+      this.vel.y = CFG.JUMP_V;
+    }
     this.grounded = false;
     this.setState('jump', true);
     if (this.local) { SFX.jump(); }
@@ -13450,7 +13595,7 @@ class Entity {
         if (this.swimming) {
           // v6.0: stroke toward the wish direction at a reduced swim speed
           const k = 1 - Math.pow(0.02, dt);
-          const sp = CFG.WALK_SPEED * 0.62;
+          const sp = CFG.WALK_SPEED * 0.8;
           this.vel.x = lerp(this.vel.x, wishX * sp, k);
           this.vel.z = lerp(this.vel.z, wishZ * sp, k);
           this.moveSpeed = Math.hypot(this.vel.x, this.vel.z);
@@ -13628,16 +13773,24 @@ class Entity {
     // Deep water (bed > 0.55 m below the surface) floats you; the shallows let
     // you wade on the bed. Entering fast throws a splash; moving throws ripples.
     let swim = false;
-    if (_inLake && !this._flying && this.state !== 'ko') {
+    if (this._swimExitT > 0) this._swimExitT -= dt;        // post-leap grace: buoyancy stays off
+    if (_inLake && !this._flying && this.state !== 'ko' && this._swimExitT <= 0) {
       const depth = _LK.level - gY;
       if (depth > 0.55 && this.pos.y < _LK.level + 0.5) {
         swim = true;
         this.grounded = false;
         this.vel.y += CFG.GRAVITY * dt;                    // water carries you — cancel gravity
-        const floatY = _LK.level - 0.3 + Math.sin(G.time * 2 + this.pos.x) * 0.05;
+        let floatY = _LK.level - 0.3 + Math.sin(G.time * 2 + this.pos.x) * 0.04;
+        // SHORE CLIMB: near the bank the float line rides up the slope so swimming
+        // outward smoothly lifts the body onto the shore — no stuck bobbing.
+        const n = Lake.norm(this.pos.x, this.pos.z);
+        if (n > 0.80) {
+          const t = clamp((n - 0.80) / 0.17, 0, 1);
+          floatY = lerp(floatY, gY + 0.06, t * t * (3 - 2 * t));
+        }
         this.vel.y += (floatY - this.pos.y) * 26 * dt;
         this.vel.y *= Math.max(0, 1 - 5 * dt);
-        const dr = Math.max(0, 1 - 2.4 * dt);
+        const dr = Math.max(0, 1 - 1.8 * dt);
         this.vel.x *= dr; this.vel.z *= dr;
         if (!this._wasSwim) {                              // just hit the water
           if (this.vel.y < -2 || this.moveSpeed > 5) WaterFX.splash({ x: this.pos.x, z: this.pos.z }, Math.min(1.6, 0.7 + Math.abs(this.vel.y) * 0.1));
@@ -19277,6 +19430,7 @@ const Game = {
       Fracture.update(dt);             // falling building debris (rigid bodies)
       PropDamage.update(dt);           // v6.0: toppling trees, smoking wrecks
       WaterFX.update(dt);              // v6.0: lake ripples + hydrant geysers
+      if (G.lakeWaterMat) G.lakeWaterMat.uniforms.uTime.value = G.time;   // realistic lake surface animation
       Ambience.update(dt);             // v6.0: wind / city / water / birds bed
       Trails.update(dt);               // pooled ability ribbons
       Flight.update(dt);               // flight upkeep + palm flames / wind helix

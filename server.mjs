@@ -924,6 +924,7 @@ async function route(req, res) {
   if (p === '/map') { res.writeHead(302, { Location: `/map/${GLB_NAME}` }); res.end(); return; }
   if (p === `/map/${MAP_NAME}` || p === `/map/${GLB_NAME}`) return serveMap(req, res);
   if (p.startsWith('/assets/')) return serveAsset(req, res, p);
+  if (p.startsWith('/models/')) return serveAsset(req, res, p, MODELS_DIR, '/models/');
   json(res, 404, { error: 'not found', endpoints: { game: '/', map: `/map/${GLB_NAME}`, status: '/api/map/status' } });
 }
 
@@ -1125,17 +1126,18 @@ async function serveMap(req, res) {
 // resolved and confined to the assets directory so ../ traversal can never read
 // server.mjs, the cache, or anything else on disk.
 const ASSETS_DIR = path.join(HERE, 'assets');
+const MODELS_DIR = path.join(HERE, 'public', 'models');
 const ASSET_MIME = {
   '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
   '.ktx2': 'image/ktx2', '.json': 'application/json', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg',
 };
-async function serveAsset(req, res, pathname) {
+async function serveAsset(req, res, pathname, baseDir = ASSETS_DIR, prefix = '/assets/') {
   let rel;
-  try { rel = decodeURIComponent(pathname.slice('/assets/'.length)); }
+  try { rel = decodeURIComponent(pathname.slice(prefix.length)); }
   catch { json(res, 400, { error: 'bad path' }); return; }
-  const filePath = path.resolve(ASSETS_DIR, rel);
-  if (filePath !== ASSETS_DIR && !filePath.startsWith(ASSETS_DIR + path.sep)) { json(res, 403, { error: 'forbidden' }); return; }
+  const filePath = path.resolve(baseDir, rel);
+  if (filePath !== baseDir && !filePath.startsWith(baseDir + path.sep)) { json(res, 403, { error: 'forbidden' }); return; }
   const st = await safeStat(filePath);
   if (!st || !st.isFile() || st.size <= 0) { json(res, 404, { error: 'asset not found' }); return; }
   const ext = path.extname(filePath).toLowerCase();
