@@ -4702,10 +4702,39 @@ function applyQuality(quality) {
     G.bloomPass && (G.bloomPass.enabled = true);
   }
   G.renderer.setSize(innerWidth, innerHeight);
-  G.composer && G.composer.setSize(innerWidth, innerHeight);
+  if (G.composer) { G.composer.setPixelRatio && G.composer.setPixelRatio(G.renderer.getPixelRatio()); G.composer.setSize(innerWidth, innerHeight); }
   if (G.gradePass) { const db = G.renderer.getDrawingBufferSize(new THREE.Vector2()); G.gradePass.uniforms.uRes.value.copy(db); }
   // low quality drops the dynamic flash/fireball lights (one recompile at settings change only)
   if (typeof VFX !== 'undefined' && VFX.setLightBudget) VFX.setLightBudget(q !== 'low');
+}
+
+// ── SELF-HEALING RENDER ─────────────────────────────────────────────────────
+// Some GPUs/drivers cannot render a multisampled HalfFloat framebuffer: the
+// composer then paints pure black with NO error, hiding the world behind the
+// HUD. We probe the real chain at boot and degrade the render target until it
+// paints, and keep a per-frame black-frame net so the world is never hidden.
+let _paintSample = null;
+function sampleFrameMean() {
+  const cv = G.renderer.domElement;
+  if (!_paintSample) { _paintSample = document.createElement('canvas'); _paintSample.width = 32; _paintSample.height = 32; }
+  const cx = _paintSample.getContext('2d', { willReadFrequently: true });
+  cx.clearRect(0, 0, 32, 32);
+  cx.drawImage(cv, 0, 0, 32, 32);
+  const d = cx.getImageData(0, 0, 32, 32).data;
+  let sum = 0;
+  for (let i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
+  return sum / (d.length / 4) / 3;
+}
+function paintWorld() {
+  VFX.fillWarp(G.camera);
+  const inGame = (G.mode === 'match' || G.mode === 'training' || G.mode === 'intro');
+  if (G._paintMode !== G.mode) { G._paintMode = G.mode; G._paintCheck = inGame ? 5 : 0; }
+  if (G._directRender || !G.composer) { G.renderer.render(G.scene, G.camera); return; }
+  G.composer.render();
+  if (G._paintCheck > 0) {
+    G._paintCheck--;
+    if (sampleFrameMean() < 3 && G.scene.children.length > 4) G._directRender = true;
+  }
 }
 
 function buildScene(canvas) {
@@ -4751,26 +4780,39 @@ function buildScene(canvas) {
   scene.environmentIntensity = 0.85;                 // r163+: PBR reflections without washing the sun out
   pmrem.dispose();
 
-  // composer — multisampled so the post-processing chain keeps clean edges
+  // composer — probe the real post-processing chain and degrade the render
+  // target gracefully so a GPU that cannot render a given buffer falls back
+  // instead of painting black. UnsignedByte is primary: UnrealBloomPass's
+  // additive composite wipes a HalfFloat buffer on many GPUs (black world
+  // behind the HUD), while a byte buffer keeps the scene + bloom + grade.
   const rtSize = G.renderer.getDrawingBufferSize(new THREE.Vector2());
-  const renderRT = new THREE.WebGLRenderTarget(rtSize.x, rtSize.y, {
-    type: THREE.HalfFloatType,
-    samples: G.isMobile ? 2 : 4,
-  });
-  const composer = new EffectComposer(G.renderer, renderRT);
-  composer.addPass(new RenderPass(scene, G.camera));
-  const warpPass = new ShaderPass(WARP_SHADER);
-  composer.insertPass(warpPass, 1);                  // right after the scene render, before bloom
-  G.warpPass = warpPass;
-  const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.6, 0.82);
-  composer.addPass(bloom);
-  composer.addPass(new OutputPass());
-  const grade = new ShaderPass(GRADE_SHADER);            // film grade last, on display-referred sRGB
-  grade.uniforms.uRes.value.copy(rtSize);
-  composer.addPass(grade);
+  const rtConfigs = [
+    { type: THREE.UnsignedByteType, samples: G.isMobile ? 2 : 4 },
+    { type: THREE.UnsignedByteType, samples: 0 },
+    { type: THREE.HalfFloatType, samples: 0 },
+  ];
+  let composer = null;
+  for (const cfg of rtConfigs) {
+    const rt = new THREE.WebGLRenderTarget(rtSize.x, rtSize.y, cfg);
+    const c = new EffectComposer(G.renderer, rt);
+    c.addPass(new RenderPass(scene, G.camera));
+    const warpPass = new ShaderPass(WARP_SHADER);
+    c.insertPass(warpPass, 1);                          // right after the scene render, before bloom
+    const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.6, 0.82);
+    c.addPass(bloom);
+    c.addPass(new OutputPass());
+    const grade = new ShaderPass(GRADE_SHADER);         // film grade last, on display-referred sRGB
+    grade.uniforms.uRes.value.copy(rtSize);
+    c.addPass(grade);
+    c.render();
+    if (sampleFrameMean() > 12) {
+      composer = c; G.warpPass = warpPass; G.bloomPass = bloom; G.gradePass = grade;
+      break;
+    }
+    c.dispose();
+  }
+  G._directRender = !composer;
   G.composer = composer;
-  G.bloomPass = bloom;
-  G.gradePass = grade;
   applyQuality(G.settings.quality);
   return scene;
 }
@@ -17046,8 +17088,7 @@ const Game = {
     await frame();
     // warmup render
     G.clock = new THREE.Clock();
-    VFX.fillWarp(G.camera);
-    G.composer.render();
+    paintWorld();
     UI.setLoading(1, 'Ready');
     await sleep(350);
     this.loop();
@@ -17072,7 +17113,7 @@ const Game = {
       G.camera.fov = G.camera.aspect < 1 ? 68 : 56;   // widen in portrait, natural in landscape
       G.camera.updateProjectionMatrix();
       G.renderer.setSize(innerWidth, innerHeight);
-      if (G.composer) G.composer.setSize(innerWidth, innerHeight);
+      if (G.composer) { G.composer.setPixelRatio && G.composer.setPixelRatio(G.renderer.getPixelRatio()); G.composer.setSize(innerWidth, innerHeight); }
       if (G.gradePass) G.gradePass.uniforms.uRes.value.set(innerWidth * (G.renderer.getPixelRatio?.() || 1), innerHeight * (G.renderer.getPixelRatio?.() || 1));
     });
   },
@@ -19802,8 +19843,7 @@ const Game = {
     // keeps seeing the world (frozen at worst — never black)
     try {
       if (G.mode === 'match' || G.mode === 'training' || G.mode === 'intro') {
-        VFX.fillWarp(G.camera);        // project the air-warp fields for this frame
-        G.composer.render();
+        paintWorld();                 // self-healing: composer, or direct if post paints black
       } else {
         // pre-match screens (loading / menu / lobby / element select): the
         // world is NOT painted — no arena and no city behind any of them
