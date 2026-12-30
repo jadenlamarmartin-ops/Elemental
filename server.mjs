@@ -33,7 +33,7 @@
 //                 (digest of the release asset; set to "skip" to disable the check)
 //      CLIENT_HTML=./index.html     (the game file to serve at /)
 //      CACHE_DIR=./cache
-//      MAP_PRELOAD=0        (skip the startup download)
+//      MAP_PRELOAD=1        (opt in to the legacy 522 MiB map download; off by default)
 //      MAP_ATTEMPTS / MAP_TIMEOUT_MS / MAP_RETRY_MS / MAP_BACKOFF_MS
 //      MAP_KEEP_GLTF=1      (keep the 548 MB JSON source after conversion)
 //      MQTT_RC_GRACE_MS=90000
@@ -70,7 +70,10 @@ const CACHE_DIR = path.resolve(process.env.CACHE_DIR || path.join(HERE, 'cache')
 const MAP_PATH = path.join(CACHE_DIR, MAP_NAME);
 const PART_PATH = MAP_PATH + '.part';                // in-flight download (resumable)
 const SIDECAR_PATH = MAP_PATH + '.sha256';           // "<sha256>  <size>" of a verified cache
-const PRELOAD = process.env.MAP_PRELOAD !== '0';
+// The client no longer requests /map/* — Meridian Bay is built procedurally from
+// models/city-kit.glb. The legacy 522 MiB download is opt-in so a normal boot
+// doesn't pull half a gigabyte nothing reads.
+const PRELOAD = process.env.MAP_PRELOAD === '1';
 
 // ── the browser-friendly GLB twin ──
 // The GitHub asset is a ~548 MB JSON .gltf with EVERYTHING (vertex buffers,
@@ -1673,7 +1676,7 @@ server.listen(PORT, HOST, () => {
   if (!CLIENT_HTML) logErr('   ⚠ no game client HTML found — drop index.html next to server.mjs or set CLIENT_HTML');
   log('─────────────────────────────────────────────────────────────');
   if (PRELOAD) runEnsure();                            // fetch the map on startup
-  else log('[map] MAP_PRELOAD=0 — startup download skipped (serve endpoints stay 503)');
+  else log('[map] legacy map preload off (set MAP_PRELOAD=1 to fetch it) — the client builds Meridian Bay from models/city-kit.glb');
 });
 
 function shutdownNow(sig) {

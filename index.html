@@ -402,6 +402,13 @@ body.touch .hud-abilities { display: none !important; }
 .set-sec { margin: 1.05rem 0 0.35rem; color: #ffb300; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.22em; border-top: 1px solid rgba(255,179,0,0.16); padding-top: 0.85rem; }
 #settings .set-sec.first { border-top: none; margin-top: 0.15rem; padding-top: 0; }
 #settings .lang-grid { max-height: none; }
+.credit-list { margin: 0.5rem 0 0.2rem; max-height: 30vh; overflow-y: auto; text-align: left; }
+.credit-row { padding: 0.45rem 0.1rem; border-bottom: 1px solid rgba(255,255,255,0.06); font-size: 0.74rem; line-height: 1.45; }
+.credit-row b { color: #e8eef7; font-weight: 700; }
+.credit-row .cr-by { color: #8fa1b8; }
+.credit-row a { color: #ffb300; text-decoration: none; }
+.credit-row a:hover { text-decoration: underline; }
+.credit-row .cr-lic { color: #6f7f95; font-size: 0.68rem; letter-spacing: 0.06em; }
 .prof-row { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; margin: 0.55rem 0; flex-wrap: wrap; }
 .prof-pill { display: inline-flex; align-items: center; gap: 0.5em; padding: 0.42rem 0.85rem; border-radius: 999px; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.14em; border: 1px solid #3a4656; color: #93a5ba; background: rgba(30,36,48,0.6); }
 .prof-pill .dotp { width: 8px; height: 8px; border-radius: 50%; background: #67788c; flex: none; }
@@ -975,6 +982,9 @@ body.touch .hud-abilities { display: none !important; }
       </div>
       <div class="set-sec">LANGUAGE</div>
       <div id="set-lang-grid" class="lang-grid"></div>
+      <div class="set-sec">MAP ASSET CREDITS</div>
+      <div class="hint-line">Meridian Bay is built from these CC-BY models. Attribution is required by their licence.</div>
+      <div id="set-credits" class="credit-list"></div>
       <button id="btn-settings-close" class="mbtn">CLOSE</button>
     </div>
   </div>
@@ -1428,6 +1438,10 @@ const CFG = {
   DIS_VISUAL_BOLTS: 8,         // purely visual bolts bursting outward on EVERY Discharge release (fixed count)
   BLZ_DMG_MIN: 50, BLZ_DMG_MAX: 75,   // Electric Blitz hold-to-charge damage scale
   ARENA_R: 25.2,
+  // Measured off the real rig: 1.789 m tall, 0.287 m deep. The 1.54 m span is a
+  // T-pose armspan, not a body width — colliding on it shoveled players apart
+  // long before they touched. This is the honest capsule radius.
+  BODY_R: 0.30,
   BUILD: 'v5.0-city-flight-chat',
   // ---- v2.11 COOLDOWN CHARGES: these moves hold several shots and regen
   // one every CD_RECHARGE seconds (shoot one fireball, the second is back
@@ -1450,6 +1464,29 @@ const CFG = {
 // moment the victim leaves the torrent's cone/range the hurt stops, no counting
 // damage carried on a ghost.
 CFG.INF_TICK_S = 1 / 35;
+
+// ── world bounds ─────────────────────────────────────────────────────────────
+// The colosseum is a circle; the city is a SQUARE grid. Clamping the city with a
+// circle cut off its outer corner blocks behind an invisible wall that stood
+// INSIDE the built map. When world.bounds is set, every containment test uses
+// the real rectangular footprint instead.
+function clampToBounds(p, margin = 0) {
+  const B = G.world && G.world.bounds;
+  if (B) {
+    const hx = B.hx - margin, hz = B.hz - margin;
+    if (p.x > hx) p.x = hx; else if (p.x < -hx) p.x = -hx;
+    if (p.z > hz) p.z = hz; else if (p.z < -hz) p.z = -hz;
+  } else {
+    const R = CFG.ARENA_R - margin, r = Math.hypot(p.x, p.z);
+    if (r > R && r > 1e-6) { const f = R / r; p.x *= f; p.z *= f; }
+  }
+  return p;
+}
+function outsideBounds(x, z, margin = 0) {
+  const B = G.world && G.world.bounds;
+  if (B) return Math.abs(x) > B.hx - margin || Math.abs(z) > B.hz - margin;
+  return Math.hypot(x, z) > CFG.ARENA_R - margin;
+}
 
 // ═══════════════════════════════════════════════════════════════════════════
 // v4.0 SYSTEM BLOCK — flight · living electricity · warp-free air · trails ·
@@ -2320,10 +2357,8 @@ const Flight = {
   },
   integrate(e, dt) {
     // flight physics: no gravity, arena containment, altitude ceiling
-    const r = Math.hypot(e.pos.x, e.pos.z);
-    if (r > CFG.ARENA_R - 1.6) {
-      const s = (CFG.ARENA_R - 1.6) / r;
-      e.pos.x *= s; e.pos.z *= s;
+    if (outsideBounds(e.pos.x, e.pos.z, 1.6)) {
+      clampToBounds(e.pos, 1.6);
       e.vel.x *= 0.4; e.vel.z *= 0.4;
     }
     if (e.pos.y > CFG.FLY_MAX_H) { e.pos.y = CFG.FLY_MAX_H; e.vel.y = Math.min(0, e.vel.y); }
@@ -4096,7 +4131,7 @@ function makeSky(scene) {
 
 // ---------------- arena ----------------
 function buildArena(scene, quality) {
-  const world = { obstacles: [], braziers: [], arenaR: CFG.ARENA_R, wallR: 26.0, disposables: [] };
+  const world = { obstacles: [], braziers: [], arenaR: CFG.ARENA_R, wallR: 26.0, bounds: null, disposables: [] };
   const grp = new THREE.Group();                        // everything the colosseum owns —
   scene.add(grp);                                       // hidden wholesale in public city matches
 
@@ -4289,29 +4324,44 @@ const _gcol2 = new THREE.Color();
 // ROAD PAINT under a point (dashed center lines + crosswalk stripes): the city
 // paints these as instanced meshes ON the asphalt, so the canvas sample alone
 // can't see them. Returns the paint hex when the point sits on a stripe.
-// Geometry mirrors buildCityIntoScene exactly: LINES every 23 m, ROAD_W 9,
-// dashes 2.6 long / 0.34 wide every 6.5 m from -74, crosswalk stripes 0.5 × 2.3
-// spaced 1.15 apart on every approach of each crossing (city radius 85).
-const _CITY_LINES = [-69, -46, -23, 0, 23, 46, 69];
+// The stripe positions are generated from G.cityGrid with the SAME sequences
+// buildCityIntoScene uses, so a rock torn out of a crosswalk picks up the paint.
 function cityRoadPaintAt(x, z) {
-  const HALF = 4.5, NEAR = HALF + 2.6;
-  for (const a of _CITY_LINES) for (const b of _CITY_LINES) {
-    if (Math.hypot(a, b) > 81 || (a === 0 && b === 0)) continue;   // same guard as the build
-    for (let k = -2; k <= 2; k++) {
-      const off = k * 1.15;
-      if (Math.abs(x - (a + off)) < 0.25 && Math.abs(Math.abs(z - b) - (HALF + 1.35)) < 1.15) return 0xd6d4cb;
-      if (Math.abs(z - (b + off)) < 0.25 && Math.abs(Math.abs(x - a) - (HALF + 1.35)) < 1.15) return 0xd6d4cb;
+  const grid = G.cityGrid;
+  if (!grid) return 0;
+  const P = grid._paint || (grid._paint = (() => {
+    const L = grid.lines, HALF = grid.half, R = grid.R;
+    const dash = [], ring = [], cross = [];
+    for (let s = -R + 3; s <= R - 3; s += 6.5) if (!L.some((l) => Math.abs(s - l) < HALF + 2.6)) dash.push(s);
+    for (let s = -R + 4; s <= R - 4; s += 6.5) ring.push(s);
+    for (let k = -3; k <= 3; k++) cross.push(k * 1.25);
+    return { dash, ring, cross, rc: grid.ring, off: HALF + 1.5 };
+  })());
+  const L = grid.lines, HALF = grid.half;
+  const basin = (a, b) => a > -60 && a < 0 && b > 0 && b < 60;
+  for (const a of L) for (const b of L) {
+    if (basin(a, b)) continue;
+    const dx = x - a, dz = z - b;
+    if (Math.abs(Math.abs(dz) - P.off) < 1.3) {
+      for (const o of P.cross) if (Math.abs(dx - o) < 0.275) return 0xd6d4cb;
+    }
+    if (Math.abs(Math.abs(dx) - P.off) < 1.3) {
+      for (const o of P.cross) if (Math.abs(dz - o) < 0.275) return 0xd6d4cb;
     }
   }
-  for (const a of _CITY_LINES) {
-    if (Math.abs(x - a) < 0.17) {            // road running along z at x = a
-      const sc = -74 + Math.round((z + 74) / 6.5) * 6.5;
-      if (sc >= -74 && sc <= 74 && Math.abs(z - sc) <= 1.3 && !_CITY_LINES.some((l) => Math.abs(sc - l) < NEAR) && Math.hypot(a, sc) <= 83) return 0xd8d5c8;
+  for (const a of L) {
+    if (Math.abs(x - a) < 0.17 && !basin(a, z)) {
+      for (const s of P.dash) if (Math.abs(z - s) <= 1.3) return 0xd8d5c8;
     }
-    if (Math.abs(z - a) < 0.17) {            // road running along x at z = a
-      const sc = -74 + Math.round((x + 74) / 6.5) * 6.5;
-      if (sc >= -74 && sc <= 74 && Math.abs(x - sc) <= 1.3 && !_CITY_LINES.some((l) => Math.abs(sc - l) < NEAR) && Math.hypot(sc, a) <= 83) return 0xd8d5c8;
+    if (Math.abs(z - a) < 0.17 && !basin(x, a)) {
+      for (const s of P.dash) if (Math.abs(x - s) <= 1.3) return 0xd8d5c8;
     }
+  }
+  if (Math.abs(Math.abs(z) - P.rc) < 0.17) {
+    for (const s of P.ring) if (Math.abs(x - s) <= 1.3) return 0xd8d5c8;
+  }
+  if (Math.abs(Math.abs(x) - P.rc) < 0.17) {
+    for (const s of P.ring) if (Math.abs(z - s) <= 1.3) return 0xd8d5c8;
   }
   return 0;
 }
@@ -4322,17 +4372,23 @@ function groundColorAt(x, z, out) {
   // take the color of whatever ground the bender stands on, everywhere
   if (G.cityMapLive && w.cityGround && w.cityGround.asphalt) {
     const g = w.cityGround;
-    const pitch = 23, cxN = Math.floor(x / pitch) * pitch + pitch / 2, czN = Math.floor(z / pitch) * pitch + pitch / 2;
+    const LK = g.lake;
+    if (LK) {
+      const lx = (x - LK.x) / LK.rx, lz = (z - LK.z) / LK.rz;
+      if (lx * lx + lz * lz < 1) return out.setHex(0x2f6f8f);
+    }
+    const pitch = g.pitch || 23, cxN = Math.floor(x / pitch) * pitch + pitch / 2, czN = Math.floor(z / pitch) * pitch + pitch / 2;
     const onSlab = Math.abs(x - cxN) <= g.slabHalf && Math.abs(z - czN) <= g.slabHalf;
     const inPark = onSlab && (g.parks || []).some((p) => Math.abs(p[0] - cxN) < 0.01 && Math.abs(p[1] - czN) < 0.01);
     const cv = inPark ? g.grass : onSlab ? g.paver : g.asphalt;
     if (!cv) return out.setHex(inPark ? 0x557f3d : onSidewalk_or_paver(onSlab));
     function onSidewalk_or_paver(slab) { return slab ? 0x9a978f : 0x33353a; }
     const S = cv.width;
-    const u = (x / g.R) * 0.5 + 0.5, v = (-z / g.R) * 0.5 + 0.5;
-    const rep2 = inPark ? g.grassRep : onSlab ? g.paverRep : g.asphaltRep;
-    const px = Math.floor(((u * rep2) % 1 + 1) % 1 * (S - 1));
-    const py = Math.floor((1 - (((v * rep2) % 1 + 1) % 1)) * (S - 1));
+    // the ground meshes tile their canvas at a fixed real-world size per face
+    const tile = inPark ? 3 : onSlab ? 2 : 4;
+    const u = x / tile, v = -z / tile;
+    const px = Math.floor(((u % 1) + 1) % 1 * (S - 1));
+    const py = Math.floor((1 - (((v % 1) + 1) % 1)) * (S - 1));
     const ctx = w._cityGctx && w._cityGcv === cv ? w._cityGctx : (w._cityGcv = cv, w._cityGctx = cv.getContext('2d'));
     const d = ctx.getImageData(px, py, 3, 3).data;
     let cr = 0, cg = 0, cb = 0;
@@ -5836,7 +5892,7 @@ const VFX = {
         // ground shots skip the floor threshold until their exact flight time is
         // nearly out — otherwise shallow aims burst short of the crosshair point
         if (iy <= 0.18 && (!fb.groundShot || fb.life <= 0.015)) { hit = { type: 'ground' }; hitP = { x: ix, y: iy, z: iz }; break; }
-        if (Math.hypot(ix, iz) >= G.world.wallR - 0.25) { hit = { type: 'wall' }; hitP = { x: ix, y: iy, z: iz }; break; }
+        if (outsideBounds(ix, iz, 0.25)) { hit = { type: 'wall' }; hitP = { x: ix, y: iy, z: iz }; break; }
         // OBJECT COLLISION: buildings, cars, trees and the fountain STOP
         // attacks — aim OVER a roof to fly past one (the shell only bursts
         // what actually touches the object)
@@ -7520,7 +7576,7 @@ const VFX = {
           const ix = px0 + (rk.pos.x - px0) * f, iy = py0 + (rk.pos.y - py0) * f, iz = pz0 + (rk.pos.z - pz0) * f;
           // ground shots only "hit" the floor at the very end of their exact flight
           if (iy <= rk.radius * 0.6 && (!rk.groundShot || rk.life <= 0.015)) { hit = { type: 'ground' }; hitP = { x: ix, y: iy, z: iz }; break; }
-        if (Math.hypot(ix, iz) >= G.world.wallR - 0.25) { hit = { type: 'wall' }; hitP = { x: ix, y: iy, z: iz }; break; }
+        if (outsideBounds(ix, iz, 0.25)) { hit = { type: 'wall' }; hitP = { x: ix, y: iy, z: iz }; break; }
         // OBJECT COLLISION for rocks/ice too — same boxes, same height gate
         for (const o of G.world.obstacles) {
           const top = o.h || 3;
@@ -7935,7 +7991,7 @@ const VFX = {
       for (let s = 1; s <= nSub && !done; s++) {
         const f = s / nSub;
         const ix = px0 + (w.x - px0) * f, iz = pz0 + (w.z - pz0) * f;
-        if (Math.hypot(ix, iz) >= G.world.wallR - 0.8) { done = true; break; }
+        if (outsideBounds(ix, iz, 0.8)) { done = true; break; }
         for (const e of G.entities) {
           if (!e.alive || e.id === w.owner || (e.team >= 0 && e.team === w.ownerTeam)) continue;
           const dx = ix - e.pos.x, dz = iz - e.pos.z;
@@ -8876,7 +8932,7 @@ const VFX = {
       }
       let hit = null, hitP = null;
       if (p.pos.y <= p.radius * 0.8) { hit = 'ground'; hitP = p.pos.clone(); }
-      if (!hit && Math.hypot(p.pos.x, p.pos.z) >= G.world.wallR - 0.25) { hit = 'wall'; hitP = p.pos.clone(); }
+      if (!hit && outsideBounds(p.pos.x, p.pos.z, 0.25)) { hit = 'wall'; hitP = p.pos.clone(); }
       if (!hit) {
         for (const o of G.world.obstacles) {
           const top = o.h || 3;
@@ -9667,29 +9723,156 @@ async function fetchBytes(url, timeoutMs) {
   finally { clearTimeout(timer); }
 }
 
-// ── CITY KIT: hand-built Blender prop geometries (assets/city-kit.glb) ──────
-// Each part is centered at its origin with the SAME bounding size as the
-// primitive it replaces, so the existing instance compose() transforms and
-// per-instance colors keep working — the kit only upgrades the silhouette.
-// If the GLB is missing or fails to parse, every prop falls back to its box /
-// cylinder primitive and the city still builds instantly.
+// ── CITY KIT: the Sketchfab-sourced prop library (public/models/city-kit.glb) ─
+// Every part is baked to world space, grounded (min Y = 0) and centred in XZ,
+// then split per material into `<name>#<k>` nodes so each slice instances with a
+// single material. city-kit.json carries the exact per-part bounds, so colliders
+// are cut from the REAL silhouette instead of a guessed primitive size.
+// If the GLB is missing every prop falls back to its primitive and the city
+// still builds instantly.
+// The street-props source ships FLAT-COLOUR materials with no textures and no
+// UVs, so every lamp, bench and bin renders as untextured plastic. Its material
+// names are a usable taxonomy (ST_Chrome, ST_Iron_Cast, ST_Wood_Oak, …), so real
+// PBR values are driven from the name and a shared tiling detail map gives the
+// paint micro-roughness. Parts without UVs get planar projection in metres.
+function cityKitDetailMaps() {
+  if (G._kitDetail) return G._kitDetail;
+  const mk = (draw, srgb) => {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 256;
+    draw(cv.getContext('2d'), 256);
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 4;
+    return t;
+  };
+  let seed = 20260101;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  const nrm = mk((c, S) => {
+    const img = c.createImageData(S, S);
+    for (let i = 0; i < S * S; i++) {
+      const n = (rnd() - 0.5) * 26;
+      img.data[i * 4] = 128 + n;
+      img.data[i * 4 + 1] = 128 + (rnd() - 0.5) * 26;
+      img.data[i * 4 + 2] = 250;
+      img.data[i * 4 + 3] = 255;
+    }
+    c.putImageData(img, 0, 0);
+    // faint brushed streaks so painted steel is not perfectly smooth
+    c.globalAlpha = 0.10;
+    for (let i = 0; i < 90; i++) {
+      const y = rnd() * S;
+      c.strokeStyle = rnd() < 0.5 ? '#9a9aff' : '#6666ff';
+      c.lineWidth = 0.6 + rnd();
+      c.beginPath(); c.moveTo(0, y); c.lineTo(S, y + (rnd() - 0.5) * 3); c.stroke();
+    }
+    c.globalAlpha = 1;
+  }, false);
+  const rgh = mk((c, S) => {
+    c.fillStyle = '#d8d8d8'; c.fillRect(0, 0, S, S);
+    for (let i = 0; i < 260; i++) {
+      const r = 3 + rnd() * 26;
+      c.globalAlpha = 0.05 + rnd() * 0.12;
+      c.fillStyle = rnd() < 0.55 ? '#ffffff' : '#8e8e8e';
+      c.beginPath(); c.arc(rnd() * S, rnd() * S, r, 0, Math.PI * 2); c.fill();
+    }
+    c.globalAlpha = 1;
+  }, false);
+  G._kitDetail = { nrm, rgh };
+  return G._kitDetail;
+}
+
+// planar UVs in metres for kit geometry whose source carried no texture coords
+function cityKitPlanarUV(g) {
+  const pos = g.attributes.position;
+  if (!pos) return false;
+  const uv = g.attributes.uv;
+  if (uv) {
+    let mnu = 1e9, mxu = -1e9, mnv = 1e9, mxv = -1e9;
+    for (let i = 0; i < uv.count; i++) {
+      const u = uv.getX(i), v = uv.getY(i);
+      if (u < mnu) mnu = u; if (u > mxu) mxu = u;
+      if (v < mnv) mnv = v; if (v > mxv) mxv = v;
+    }
+    if (mxu - mnu > 1e-5 || mxv - mnv > 1e-5) return false;
+  }
+  const nrm = g.attributes.normal, arr = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const ax = nrm ? Math.abs(nrm.getX(i)) : 0, ay = nrm ? Math.abs(nrm.getY(i)) : 1, az = nrm ? Math.abs(nrm.getZ(i)) : 0;
+    let u, v;
+    if (ax >= ay && ax >= az) { u = z; v = y; }
+    else if (ay >= az) { u = x; v = z; }
+    else { u = x; v = y; }
+    arr[i * 2] = u * 0.5; arr[i * 2 + 1] = v * 0.5;   // one detail tile per 2 m
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(arr, 2));
+  return true;
+}
+
+function cityKitSurfacePass() {
+  const D = cityKitDetailMaps();
+  const FAMILY = [
+    [/^ST_Chrome/, 1.0, 0.13, 0.22],
+    [/^ST_Steel_Galv/, 0.86, 0.40, 0.34],
+    [/^ST_Steel/, 0.80, 0.50, 0.38],
+    [/^ST_Iron/, 0.70, 0.66, 0.55],
+    [/^ST_Concrete/, 0.0, 0.92, 0.62],
+    [/^ST_Wood/, 0.0, 0.80, 0.50],
+    [/^ST_Black_Rubber/, 0.0, 0.95, 0.45],
+    [/^ST_Glass/, 0.10, 0.06, 0.10],
+  ];
+  const done = new Set();
+  for (const k in this.mat) {
+    const m = this.mat[k];
+    if (!m || m.map || done.has(m.uuid)) continue;
+    done.add(m.uuid);
+    const nm = m.name || '';
+    if (/^ST_Glow/.test(nm)) continue;            // lenses and lit panels stay clean
+    let metal = 0.16, rough = 0.56, ns = 0.40;    // painted metal default
+    for (const [re, mt, rg, n] of FAMILY) if (re.test(nm)) { metal = mt; rough = rg; ns = n; break; }
+    m.metalness = metal;
+    m.roughness = rough;
+    m.normalMap = D.nrm;
+    m.normalScale = new THREE.Vector2(ns, ns);
+    m.roughnessMap = D.rgh;
+    m.envMapIntensity = /^ST_Glass/.test(nm) ? 1.5 : 1.0;
+    m.needsUpdate = true;
+  }
+  for (const k in this.geo) cityKitPlanarUV(this.geo[k]);
+}
+
 const CityKit = {
-  geo: {}, mat: {}, ready: false, _loading: null,
+  geo: {}, mat: {}, parts: {}, bounds: {}, credits: null, ready: false, _loading: null,
   load() {
     if (this.ready) return Promise.resolve();
     if (this._loading) return this._loading;
     this._loading = (async () => {
       try {
-        const buf = await fetchBytes('models/city-kit.glb', 15000);
+        const buf = await fetchBytes('models/city-kit.glb', 25000);
         if (!buf) return;
         const loader = makeGLTFLoader();
         const gltf = await new Promise((res, rej) => loader.parse(buf, '', res, rej));
         gltf.scene.traverse((o) => {
-          if (o.isMesh && o.geometry) {
-            this.geo[o.name] = o.geometry;
-            if (o.material) this.mat[o.name] = o.material;   // baked PBR materials ride along
-          }
+          if (!o.isMesh || !o.geometry) return;
+          this.geo[o.name] = o.geometry;
+          if (o.material) this.mat[o.name] = o.material;
+          const base = o.name.split('#')[0];
+          (this.parts[base] = this.parts[base] || []).push({ name: o.name, geo: o.geometry, mat: o.material });
         });
+        for (const k in this.parts) {
+          this.parts[k].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+        }
+        try {
+          const r = await fetch('models/city-kit.json', { cache: 'force-cache' });
+          if (r.ok) {
+            const j = await r.json();
+            this.bounds = j.parts || {};
+            this.credits = j.sources || null;
+          }
+        } catch (e) {}
+        this.surfacePass();
         this.ready = true;
       } catch (e) { console.warn('[citykit] primitives fallback:', e && e.message); }
     })();
@@ -9702,6 +9885,39 @@ const CityKit = {
     const g = this.geo[name], m = this.mat[name];
     return new THREE.InstancedMesh(g || fallbackGeo, (g && m) ? m : fallbackMat, count);
   },
+  // A whole prop, however many materials it was authored with. Every slice is an
+  // InstancedMesh sharing one matrix per instance, so set()/flush() move the
+  // prop as a unit and PropDamage can topple it slice by slice.
+  prop(name, count, fallbackGeo, fallbackMat) {
+    const subs = this.parts[name];
+    const list = (subs && subs.length) ? subs : [{ name, geo: fallbackGeo, mat: fallbackMat }];
+    const grp = new THREE.Group();
+    const ims = [];
+    for (const s of list) {
+      if (!s.geo) continue;
+      const im = new THREE.InstancedMesh(s.geo, s.mat || fallbackMat, count);
+      im.frustumCulled = false;          // instances are spread across the whole map
+      grp.add(im); ims.push(im);
+    }
+    return {
+      grp, ims, count,
+      set(i, m4) { for (const im of ims) im.setMatrixAt(i, m4); },
+      color(i, c) { for (const im of ims) im.setColorAt(i, c); },
+      flush() {
+        for (const im of ims) {
+          im.instanceMatrix.needsUpdate = true;
+          if (im.instanceColor) im.instanceColor.needsUpdate = true;
+        }
+      },
+      shadow(cast, receive) { for (const im of ims) { im.castShadow = !!cast; im.receiveShadow = !!receive; } },
+      // PropDamage part descriptors — one per material slice, same instance index
+      parts(i, pos, scl, yaw, baseColor) {
+        return ims.map((im) => ({ im, i, pos, scl, yaw, baseColor }));
+      },
+    };
+  },
+  // real half-extents of a kit part, or null when the sidecar is unavailable
+  size(name) { const b = this.bounds[name]; return b ? b.size : null; },
 };
 
 // Raw bytes for a pending export: decode a dataURL inline export, otherwise
@@ -9814,23 +10030,40 @@ function applyShieldTPose(entity) {
   for (const b of entity._tposeBones) b.quaternion.copy(b.userData.tq);
 }
 
-// ═══ THE MODERN CITY — BUILT IN CODE, INSIDE THIS FILE ═══════════════════════
-// The old build streamed a 413 MB Modern.City.Map.glb from GitHub releases /
-// the cloud server, with an OPFS + IndexedDB resume cache under it. That
-// pipeline is GONE. The city is now generated procedurally right here — the
-// same way the colosseum always was — so:
-//   • the map can never fail to load (no downloads, no gates, no retries)
-//   • storage cost dropped from 413,513,172 bytes to ~25 KB of code (99.99% less)
-//   • every client builds the IDENTICAL city from a fixed seed
-// Layout: a street grid (roads every 26 m, 9 m wide), sidewalks, modular
-// building blocks (7.5 m bays with window panes + glass + trim, matching the
-// kit style of the original map), two parks, a plaza fountain on the center
-// crossing, street lamps, parked cars and trees — an OPEN WORLD: no walls, no
-// rounds, no countdown, just a big city where everyone can attack everyone.
-// Everything heavy is merged or instanced: the whole city renders in ~20 draw
-// calls and adds ZERO real lights (lamp heads are emissive only). Shadow cost
-// stays flat because the sun's shadow window follows the local player.
+// ═══ MERIDIAN BAY — the public-server city, generated in code ════════════════
+// A 160 m square district: a glass-tower core, a mid-rise ring, a civic plaza,
+// a park and a harbour basin in the south-west. A ring boulevard closes the
+// grid and the seawall parapet sits exactly on the map edge, so the border you
+// bump into is the border you can see.
+//
+// Two rules drive every placement:
+//   1. ZONING — a prop may only stand on the ground classes it belongs to.
+//      Trees never touch asphalt, lamps never land inside a building, nothing
+//      is scattered blind and then "fixed" afterwards.
+//   2. REAL COLLIDERS — every solid is registered from the footprint that is
+//      actually drawn, with no invisible padding, so you stop when you touch.
+//
+// Everything heavy is merged or instanced. The skyline beyond the seawall is
+// scenery only: no colliders, no shadows, one draw call.
 // ═════════════════════════════════════════════════════════════════════════════
+
+const CITY_HALF = 80;                 // the playable square is 160 m across
+
+// Honest collider footprints for the kit parts. A street lamp's bounding box is
+// 2 m wide because of its arm — colliding on that would stop you a metre from
+// the pole, which is exactly the phantom-contact bug this rebuild removes.
+const KIT_COL = {
+  lamp_single: { r: 0.17 }, lamp_double: { r: 0.17 }, lamp_classic: { r: 0.14 },
+  bench: { hw: 0.81, hd: 0.30 }, hydrant: { r: 0.16 }, trashcan: { r: 0.24 },
+  mailbox: { hw: 0.24, hd: 0.29 }, bollard: { r: 0.09 },
+  bus_stop: { hw: 1.79, hd: 0.83 }, traffic_light: { r: 0.16 },
+  jersey: { hw: 1.0, hd: 0.30 }, cone: { r: 0.19 }, guard_fence: { hw: 0.98, hd: 0.06 },
+  dumpster: { hw: 0.96, hd: 0.56 }, bike_rack: { hw: 0.9, hd: 0.8 },
+  newsstand: { hw: 1.28, hd: 1.22 }, subway: { hw: 1.63, hd: 1.78 },
+  recycling: { hw: 0.68, hd: 0.25 }, drink_fountain: { r: 0.22 },
+  utility_box: { hw: 0.55, hd: 0.36 }, ev_charger: { hw: 0.28, hd: 0.21 },
+  water_barrier: { hw: 0.7, hd: 0.23 },
+};
 
 // deterministic RNG — the same city on every device, every match
 function cityRng(seed) {
@@ -9908,105 +10141,133 @@ function buildCityIntoScene(radius) {
   const t0 = performance.now();
   const W = G.world;
   const q = (G.settings && G.settings.quality) || 'high';
-  const castShadows = q !== 'low';                 // buildings cast on med/high
-  const propShadows = q === 'high';                // small props cast on high only
-  const rng = cityRng(20261224);
+  const castShadows = q !== 'low';
+  const propShadows = q === 'high';
+  const detail = q !== 'low';
+  const rng = cityRng(20261230);
   const grp = new THREE.Group();
   const obstacles = [];
   const spawns = [];
-  const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _one = new THREE.Vector3(1, 1, 1);
+  const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
+  const _one = new THREE.Vector3(1, 1, 1), _p = new THREE.Vector3(), _s = new THREE.Vector3();
 
-  // ── v6.0 LAKE DISTRICT: a real swimmable basin owns the southwest quarter ──
-  // Open water, a sloped sandy bank, a pier — fights flow around it and INTO it.
-  const LAKE = { x: -27, z: -27, rx: 25, rz: 23, level: -0.45, bed: -2.25 };
+  // ── THE PLAN ───────────────────────────────────────────────────────────────
+  const HX = radius, HZ = radius;
+  const LINES = [-60, -30, 0, 30, 60];
+  const ROAD_W = 12, HALF = ROAD_W / 2;
+  const PITCH = 30;
+  const BLOCK = PITCH - ROAD_W;              // 18 m block interior
+  const WALK = 2.6;                          // sidewalk ring inside every block
+  const LOT = BLOCK - WALK * 2;              // 12.8 m buildable lot
+  const RING_I = 66, RING_O = 72;            // ring boulevard, inner / outer kerb
+  const WALK_O = 76.5;                       // promenade paving ends, verge begins
+  const WALL = 79.2, WALL_T = 0.45;          // the seawall parapet — the real edge
+  const WALL_IN = WALL - WALL_T / 2;         // its inner face: the containment line
+  const CENTERS = [-45, -15, 15, 45];
+  const GY = 0.14;                           // sidewalk / lot finished level
+
+  const PLAN = {
+    '-45,-45': 'mid', '-15,-45': 'tower', '15,-45': 'tower', '45,-45': 'apartment',
+    '-45,-15': 'mid', '-15,-15': 'tower', '15,-15': 'plaza', '45,-15': 'mid',
+    '-45,15': 'basin', '-15,15': 'basin', '15,15': 'tower', '45,15': 'park',
+    '-45,45': 'basin', '-15,45': 'basin', '15,45': 'apartment', '45,45': 'mid',
+  };
+  const blockType = (cx, cz) => PLAN[cx + ',' + cz] || 'mid';
+  const PARKS = [];
+  for (const cx of CENTERS) for (const cz of CENTERS) if (blockType(cx, cz) === 'park') PARKS.push([cx, cz]);
+
+  // the harbour owns the four south-west blocks and the two streets between
+  // them; the avenues that bound it stay dry, so the waterfront reads as a
+  // basin ringed by roads rather than a grid sliced in half
+  const LAKE = { x: -30, z: 30, rx: 20, rz: 18, level: -0.5, bed: -2.6 };
   const lakeN = (x, z) => { const dx = (x - LAKE.x) / LAKE.rx, dz = (z - LAKE.z) / LAKE.rz; return dx * dx + dz * dz; };
   const inLake = (x, z) => lakeN(x, z) < 1;
+  const inBasin = (x, z) => x > -60 && x < 0 && z > 0 && z < 60;
+  const basinLand = (x, z) => x > -54 && x < -6 && z > 6 && z < 54;
 
-  // ── v5.0 GROUND INTELLIGENCE ──
-  // groundClassAt: strict spatial zoning lookup (road / sidewalk / park / soil)
-  // treeBlocked: no foliage may intersect a building box
-  // groundNormalUp: a REAL downward raycast against the ground meshes — foliage
-  //   and props only ever spawn where the surface normal points straight up AND
-  //   the surface is soil (park grass or the outer green belt)
-  const groundList = [];
-  const _gr = new THREE.Raycaster(); _gr.far = 24;
-  const _gdown = new THREE.Vector3(0, -1, 0);
-  const _gorg = new THREE.Vector3();
-  function groundClassAt(x, z) {
-    const rr = Math.hypot(x, z);
-    if (rr > radius + 0.4) return 'void';
-    if (inLake(x, z)) return 'water';                        // v6.0: the basin is its own ground class
-    for (const l of LINES) if (Math.abs(x - l) < HALF || Math.abs(z - l) < HALF) return 'road';
-    for (const p of parks) if (Math.abs(x - p[0]) < 11.5 && Math.abs(z - p[1]) < 11.5) return 'park';
-    if (rr > LINES[LINES.length - 1] + HALF + 0.5) return 'soil';
-    return 'sidewalk';
-  }
-  function groundNormalUp(x, z) {
-    _gorg.set(x, 9, z);
-    _gr.set(_gorg, _gdown);
-    const hits = _gr.intersectObjects(groundList, false);
-    if (!hits.length) return 0;
-    return hits[0].face ? hits[0].face.normal.y : 0;
-  }
-  function treeBlocked(x, z) {
-    for (const o of obstacles) {
-      if ((o.h || 0) < 2.2) continue;   // only buildings really push foliage out
-      if (o.box) { if (Math.abs(x - o.x) < (o.hw || 1) + 0.9 && Math.abs(z - o.z) < (o.hd || 1) + 0.9) return true; }
-      else if (Math.hypot(x - o.x, z - o.z) < (o.r || 1) + 0.9) return true;
-    }
+  function isRoad(x, z) {
+    const ax = Math.abs(x), az = Math.abs(z);
+    if (ax > RING_O || az > RING_O) return false;
+    if (ax > RING_I || az > RING_I) return true;          // the ring boulevard
+    if (inBasin(x, z)) return false;                      // water, not asphalt
+    for (const a of LINES) if (Math.abs(x - a) < HALF || Math.abs(z - a) < HALF) return true;
     return false;
   }
-  function soilOK(x, z) {
-    const cls = groundClassAt(x, z);
-    if (cls !== 'park' && cls !== 'soil') return false;   // foliage ONLY on soil layers
-    if (treeBlocked(x, z)) return false;
-    if (groundNormalUp(x, z) < 0.86) return false;        // ground-normal raycast gate
-    return true;
+  function groundClassAt(x, z) {
+    if (Math.abs(x) > HX || Math.abs(z) > HZ) return 'void';
+    if (isRoad(x, z)) return 'road';
+    if (inLake(x, z)) return 'water';
+    if (basinLand(x, z)) return 'promenade';
+    const ax = Math.abs(x), az = Math.abs(z);
+    if (ax > RING_O || az > RING_O) return ax > WALK_O || az > WALK_O ? 'verge' : 'promenade';
+    for (const cx of CENTERS) for (const cz of CENTERS) {
+      if (Math.abs(x - cx) <= BLOCK / 2 && Math.abs(z - cz) <= BLOCK / 2) {
+        const t = blockType(cx, cz);
+        if (t === 'park') return 'park';
+        if (t === 'plaza') return 'plaza';
+        return Math.abs(x - cx) > LOT / 2 || Math.abs(z - cz) > LOT / 2 ? 'sidewalk' : 'lot';
+      }
+    }
+    return 'verge';
   }
 
-  // ── textures (each gets its OWN rng so texture caching can never shift the
-  // city layout — the layout rng sequence stays identical on every rebuild) ──
+  // ── THE ONE GATE every prop goes through ───────────────────────────────────
+  // `allow` lists the ground classes this prop is legal on. Buildings are
+  // registered before any furniture is placed, so the overlap test is what
+  // keeps lamps out of walls and trees out of the carriageway.
+  function placeOK(x, z, r, allow) {
+    if (Math.abs(x) > WALL - r - 0.35 || Math.abs(z) > WALL - r - 0.35) return false;
+    if (allow.indexOf(groundClassAt(x, z)) < 0) return false;
+    for (const o of obstacles) {
+      if (o.box) {
+        if (Math.abs(x - o.x) < o.hw + r + 0.12 && Math.abs(z - o.z) < o.hd + r + 0.12) return false;
+      } else if (Math.hypot(x - o.x, z - o.z) < o.r + r + 0.12) return false;
+    }
+    return true;
+  }
+  const GREEN = ['park', 'verge'];
+
+  // ── textures ───────────────────────────────────────────────────────────────
   const facades = ['warm', 'slate', 'sand', 'brick', 'glass'].map((key, vi) => cityTex('facade_' + key, 512, 512, (c) => {
-    const rng = cityRng(0xC1F1 + vi * 17);
+    const r2 = cityRng(0xC1F1 + vi * 17);
     const wall = vi === 0 ? '#8d8578' : vi === 1 ? '#6f7580' : vi === 2 ? '#9c927c' : vi === 3 ? '#8a5a48' : '#41576b';
     c.fillStyle = wall; c.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 90; i++) {                       // subtle weathering streaks
-      c.fillStyle = 'rgba(0,0,0,' + (rng() * 0.05).toFixed(3) + ')';
-      c.fillRect(rng() * 512, rng() * 512, 2 + rng() * 5, 30 + rng() * 130);
+    for (let i = 0; i < 90; i++) {
+      c.fillStyle = 'rgba(0,0,0,' + (r2() * 0.05).toFixed(3) + ')';
+      c.fillRect(r2() * 512, r2() * 512, 2 + r2() * 5, 30 + r2() * 130);
     }
-    if (vi === 3) {                                      // BRICK: horizontal courses with mortar joints
+    if (vi === 3) {
       for (let y = 0; y < 512; y += 16) {
         c.fillStyle = 'rgba(60,38,28,0.5)'; c.fillRect(0, y, 512, 2);
         const off = ((y / 16) % 2) * 30;
         for (let x = -off; x < 512; x += 60) c.fillRect(x, y, 2, 16);
-        for (let i = 0; i < 60; i++) {                   // per-brick tone drift
-          const bx2 = rng() * 512, by2 = rng() * 512;
-          c.fillStyle = 'rgba(' + (rng() > 0.5 ? '255,190,150' : '70,40,30') + ',' + (rng() * 0.1).toFixed(3) + ')';
-          c.fillRect(bx2, by2, 40 + rng() * 30, 10 + rng() * 6);
+        for (let i = 0; i < 60; i++) {
+          c.fillStyle = 'rgba(' + (r2() > 0.5 ? '255,190,150' : '70,40,30') + ',' + (r2() * 0.1).toFixed(3) + ')';
+          c.fillRect(r2() * 512, r2() * 512, 40 + r2() * 30, 10 + r2() * 6);
         }
       }
     }
-    const bay = 128;                                     // 4x4 window bays per tile
+    const bay = 128;
     for (let bx = 0; bx < 4; bx++) for (let by = 0; by < 4; by++) {
-      if (vi === 4) break;                               // GLASS towers: continuous bands instead
+      if (vi === 4) break;
       const x = bx * bay + 26, y = by * bay + 30, w = bay - 52, h = bay - 62;
-      c.fillStyle = 'rgba(20,20,24,0.9)'; c.fillRect(x - 6, y - 6, w + 12, h + 12);  // trim
-      const lit = rng() < 0.14;
-      c.fillStyle = lit ? '#ffd98a' : (vi === 1 ? '#3a4a5c' : '#46586b');            // glass
+      c.fillStyle = 'rgba(20,20,24,0.9)'; c.fillRect(x - 6, y - 6, w + 12, h + 12);
+      const lit = r2() < 0.14;
+      c.fillStyle = lit ? '#ffd98a' : (vi === 1 ? '#3a4a5c' : '#46586b');
       c.fillRect(x, y, w, h);
-      if (!lit) {                                       // sky reflection on the glass
+      if (!lit) {
         const gr = c.createLinearGradient(x, y, x, y + h);
         gr.addColorStop(0, 'rgba(190,210,235,0.45)'); gr.addColorStop(0.5, 'rgba(120,140,165,0.15)');
         gr.addColorStop(1, 'rgba(60,70,85,0.35)');
         c.fillStyle = gr; c.fillRect(x, y, w, h);
       }
-      c.fillStyle = 'rgba(15,15,18,0.85)';              // pane dividers
+      c.fillStyle = 'rgba(15,15,18,0.85)';
       c.fillRect(x + w / 2 - 2, y, 4, h);
       c.fillRect(x, y + h / 2 - 2, w, 4);
     }
-    if (vi === 4) {                                      // GLASS: full-width curtain-wall bands
+    if (vi === 4) {
       for (let by = 0; by < 8; by++) {
-        const y = by * 64, lit = rng() < 0.1;
+        const y = by * 64, lit = r2() < 0.1;
         c.fillStyle = 'rgba(16,20,26,0.95)'; c.fillRect(0, y + 6, 512, 52);
         c.fillStyle = lit ? '#ffd98a' : '#2e4257';
         c.fillRect(4, y + 10, 504, 44);
@@ -10014,45 +10275,43 @@ function buildCityIntoScene(radius) {
         gr.addColorStop(0, 'rgba(200,220,240,0.4)'); gr.addColorStop(1, 'rgba(40,55,75,0.45)');
         c.fillStyle = gr; c.fillRect(4, y + 10, 504, 44);
         for (let x = 0; x <= 512; x += 64) { c.fillStyle = 'rgba(12,14,18,0.9)'; c.fillRect(x - 2, y + 6, 4, 52); }
-        c.fillStyle = 'rgba(20,22,26,0.9)'; c.fillRect(0, y, 512, 6);   // spandrel
+        c.fillStyle = 'rgba(20,22,26,0.9)'; c.fillRect(0, y, 512, 6);
       }
     }
   }, 1, 1));
-  const asphaltTex = cityTex('asphalt', 256, 256, (c, w, h) => {
-    const rng = cityRng(991);
+  // one tile = 4 m of asphalt / 2 m of paving, applied per-face so nothing stretches
+  const asphaltTex = cityTex('asphalt2', 256, 256, (c, w, h) => {
+    const r2 = cityRng(991);
     c.fillStyle = '#33353a'; c.fillRect(0, 0, w, h);
     for (let i = 0; i < 2600; i++) {
-      const g = 38 + rng() * 34;
+      const g = 38 + r2() * 34;
       c.fillStyle = 'rgba(' + (g | 0) + ',' + (g | 0) + ',' + ((g + 6) | 0) + ',0.5)';
-      c.fillRect(rng() * w, rng() * h, 1 + rng() * 2.5, 1 + rng() * 2.5);
+      c.fillRect(r2() * w, r2() * h, 1 + r2() * 2.5, 1 + r2() * 2.5);
     }
-  }, 26, 26);
-  const paverTex = cityTex('paver', 256, 256, (c, w, h) => {
-    const rng = cityRng(992);
+  }, 1, 1);
+  const paverTex = cityTex('paver2', 256, 256, (c, w, h) => {
+    const r2 = cityRng(992);
     c.fillStyle = '#9a978f'; c.fillRect(0, 0, w, h);
     for (let i = 0; i < 1500; i++) {
-      const g = 140 + rng() * 40;
+      const g = 140 + r2() * 40;
       c.fillStyle = 'rgba(' + (g | 0) + ',' + (g | 0) + ',' + ((g - 6) | 0) + ',0.4)';
-      c.fillRect(rng() * w, rng() * h, 1 + rng() * 2, 1 + rng() * 2);
+      c.fillRect(r2() * w, r2() * h, 1 + r2() * 2, 1 + r2() * 2);
     }
     c.strokeStyle = 'rgba(70,68,64,0.55)'; c.lineWidth = 2;
     for (let i = 0; i <= 4; i++) {
       c.beginPath(); c.moveTo(i * 64, 0); c.lineTo(i * 64, h); c.stroke();
       c.beginPath(); c.moveTo(0, i * 64); c.lineTo(w, i * 64); c.stroke();
     }
-  }, 5, 5);
-  // ── v5.0 PBR DETAIL: generated normal + roughness maps — asphalt, pavers,
-  // grass, roofs and facades catch light like REAL materials (the earth moves'
-  // ground realism rides these too) ──
+  }, 1, 1);
   function cityPbrPair(seed, size, hStr) {
     const hv = document.createElement('canvas'); hv.width = hv.height = size;
     const hc = hv.getContext('2d');
-    const rng = cityRng(seed);
+    const r2 = cityRng(seed);
     hc.fillStyle = '#808080'; hc.fillRect(0, 0, size, size);
     for (let i = 0; i < size * 22; i++) {
-      const g = 128 + (rng() * 2 - 1) * hStr;
+      const g = 128 + (r2() * 2 - 1) * hStr;
       hc.fillStyle = 'rgb(' + (g | 0) + ',' + (g | 0) + ',' + (g | 0) + ')';
-      hc.fillRect(rng() * size, rng() * size, 1 + rng() * 2.4, 1 + rng() * 2.4);
+      hc.fillRect(r2() * size, r2() * size, 1 + r2() * 2.4, 1 + r2() * 2.4);
     }
     const hImg = hc.getImageData(0, 0, size, size).data;
     const nv = document.createElement('canvas'); nv.width = nv.height = size;
@@ -10078,349 +10337,295 @@ function buildCityIntoScene(radius) {
   }
   const pbrGround = cityPbrPair(311, 128, 26);
   const pbrFacade = cityPbrPair(312, 128, 14);
-  pbrGround.normalMap.repeat.set(8, 8); pbrGround.roughnessMap.repeat.set(8, 8);
-  pbrFacade.normalMap.repeat.set(2, 2); pbrFacade.roughnessMap.repeat.set(2, 2);
   const roofTex = cityTex('roof', 128, 128, (c, w, h) => {
-    const rng = cityRng(993);
+    const r2 = cityRng(993);
     c.fillStyle = '#4a4a4e'; c.fillRect(0, 0, w, h);
     for (let i = 0; i < 700; i++) {
-      const g = 60 + rng() * 30;
+      const g = 60 + r2() * 30;
       c.fillStyle = 'rgba(' + (g | 0) + ',' + (g | 0) + ',' + (g | 0) + ',0.45)';
-      c.fillRect(rng() * w, rng() * h, 2 + rng() * 3, 2 + rng() * 3);
+      c.fillRect(r2() * w, r2() * h, 2 + r2() * 3, 2 + r2() * 3);
     }
   }, 2, 2);
-
-  // ── materials (all shared) ─────────────────────────────────────────────────
-  const facadeMats = facades.map((t) => new THREE.MeshStandardMaterial({ map: t, roughness: 0.86, metalness: 0.04, normalMap: pbrFacade.normalMap, roughnessMap: pbrFacade.roughnessMap, normalScale: new THREE.Vector2(0.7, 0.7) }));
-  const roofMat = new THREE.MeshStandardMaterial({ map: roofTex, roughness: 0.95, normalMap: pbrGround.normalMap, roughnessMap: pbrGround.roughnessMap, normalScale: new THREE.Vector2(0.5, 0.5) });
-  // street level: a lit SHOPFRONT band instead of a flat grey strip — dark
-  // glass, doors and a sign rail make the sidewalk read like a real street
   const shopTex = cityTex('shopfront', 512, 128, (c, w, h) => {
-    const rng = cityRng(994);
+    const r2 = cityRng(994);
     c.fillStyle = '#26282c'; c.fillRect(0, 0, w, h);
-    c.fillStyle = '#1b1d21'; c.fillRect(0, 0, w, 26);           // sign rail
+    c.fillStyle = '#1b1d21'; c.fillRect(0, 0, w, 26);
     for (let b = 0; b < 4; b++) {
       const x = b * 128;
-      c.fillStyle = 'rgba(220,200,150,0.16)'; c.fillRect(x + 10, 4, 108, 16);   // sign plate
-      c.fillStyle = '#101418'; c.fillRect(x + 12, 30, 104, 84);                 // big glass
+      c.fillStyle = 'rgba(220,200,150,0.16)'; c.fillRect(x + 10, 4, 108, 16);
+      c.fillStyle = '#101418'; c.fillRect(x + 12, 30, 104, 84);
       const gr = c.createLinearGradient(0, 30, 0, 114);
       gr.addColorStop(0, 'rgba(150,190,230,0.35)'); gr.addColorStop(1, 'rgba(20,26,34,0.6)');
       c.fillStyle = gr; c.fillRect(x + 12, 30, 104, 84);
-      if (rng() < 0.7) { c.fillStyle = 'rgba(255,214,140,0.5)'; c.fillRect(x + 18 + rng() * 60, 40, 22, 30); }  // interior glow
-      c.fillStyle = '#2c2f34'; c.fillRect(x + 58, 30, 10, 84);                  // door frame
+      if (r2() < 0.7) { c.fillStyle = 'rgba(255,214,140,0.5)'; c.fillRect(x + 18 + r2() * 60, 40, 22, 30); }
+      c.fillStyle = '#2c2f34'; c.fillRect(x + 58, 30, 10, 84);
       c.fillStyle = 'rgba(10,12,14,0.9)'; c.fillRect(x, 26, 128, 4);
     }
   }, 1, 1);
+  const grassTex = cityTex('grass2', 128, 128, (c, w, h) => {
+    const r2 = cityRng(995);
+    c.fillStyle = '#557f3d'; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 1400; i++) {
+      c.fillStyle = r2() > 0.5 ? 'rgba(110,150,80,0.35)' : 'rgba(60,95,45,0.35)';
+      c.fillRect(r2() * w, r2() * h, 1 + r2() * 2, 1 + r2() * 3);
+    }
+  }, 1, 1);
+
+  const facadeMats = facades.map((t) => new THREE.MeshStandardMaterial({ map: t, roughness: 0.86, metalness: 0.04, normalMap: pbrFacade.normalMap, roughnessMap: pbrFacade.roughnessMap, normalScale: new THREE.Vector2(0.7, 0.7) }));
+  const roofMat = new THREE.MeshStandardMaterial({ map: roofTex, roughness: 0.95, normalMap: pbrGround.normalMap, roughnessMap: pbrGround.roughnessMap, normalScale: new THREE.Vector2(0.5, 0.5) });
   const baseMat = new THREE.MeshStandardMaterial({ map: shopTex, roughness: 0.85, metalness: 0.05 });
   const sidewalkMat = new THREE.MeshStandardMaterial({ map: paverTex, roughness: 0.94, normalMap: pbrGround.normalMap, roughnessMap: pbrGround.roughnessMap, normalScale: new THREE.Vector2(0.8, 0.8) });
   const asphaltMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.96, normalMap: pbrGround.normalMap, roughnessMap: pbrGround.roughnessMap, normalScale: new THREE.Vector2(0.65, 0.65) });
+  const grassMat = new THREE.MeshStandardMaterial({ map: grassTex, roughness: 1, normalMap: pbrGround.normalMap, roughnessMap: pbrGround.roughnessMap, normalScale: new THREE.Vector2(0.6, 0.6) });
   const dashMat = new THREE.MeshStandardMaterial({ color: 0xd8d5c8, roughness: 0.9 });
-  const lampPoleMat = new THREE.MeshStandardMaterial({ color: 0x4c4f55, roughness: 0.6, metalness: 0.5 });
-  const lampHeadMat = new THREE.MeshStandardMaterial({ color: 0xfff2cf, emissive: 0xffdf9e, emissiveIntensity: 1.5, roughness: 0.4 });
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6e4f34, roughness: 0.95 });
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
-  const carBodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.55 });
-  const carGlassMat = new THREE.MeshStandardMaterial({ color: 0x1d2733, roughness: 0.15, metalness: 0.4 });
   const stoneMat = new THREE.MeshStandardMaterial({ color: 0x8f8b82, roughness: 0.9 });
-  const grassMat = new THREE.MeshStandardMaterial({ map: cityTex('grass', 128, 128, (c, w, h) => {
-    const rng = cityRng(995);
-    c.fillStyle = '#557f3d'; c.fillRect(0, 0, w, h);
-    for (let i = 0; i < 1400; i++) {
-      const g = rng();
-      c.fillStyle = g > 0.5 ? 'rgba(110,150,80,0.35)' : 'rgba(60,95,45,0.35)';
-      c.fillRect(rng() * w, rng() * h, 1 + rng() * 2, 1 + rng() * 3);
-    }
-  }, 3, 3), roughness: 1, normalMap: pbrGround.normalMap, roughnessMap: pbrGround.roughnessMap, normalScale: new THREE.Vector2(0.6, 0.6) });
+  const kerbMat = new THREE.MeshStandardMaterial({ color: 0xa8a49a, roughness: 0.92 });
   const waterMat = new THREE.MeshStandardMaterial({ color: 0x2f6f8f, emissive: 0x18465e, emissiveIntensity: 0.5, roughness: 0.15, transparent: true, opacity: 0.88 });
-  if (typeof MaterialFX !== 'undefined') MaterialFX.register(waterMat, 'water');   // v5.0
-  // v5.0: the outer ring is a proper GREEN BELT now — grass under every
-  // boulevard tree instead of bare rocky ground
-  const outerMat = new THREE.MeshStandardMaterial({ map: cityTex('outergrass', 128, 128, (c, w, h) => {
-    const rng = cityRng(996);
-    c.fillStyle = '#4f7038'; c.fillRect(0, 0, w, h);
-    for (let i = 0; i < 1600; i++) {
-      const g = rng();
-      c.fillStyle = g > 0.5 ? 'rgba(110,150,80,0.4)' : 'rgba(55,90,40,0.4)';
-      c.fillRect(rng() * w, rng() * h, 1 + rng() * 2, 2 + rng() * 3);
-    }
-  }, 24, 24), roughness: 1 });
+  if (typeof MaterialFX !== 'undefined') MaterialFX.register(waterMat, 'water');
 
-  // ── ground ─────────────────────────────────────────────────────────────────
-  // The green-belt disc carries the SAME ellipse hole as the asphalt — otherwise
-  // it plugs the basin at y=-0.06 and hides the water (-0.45) and bed below.
-  const outerShape = new THREE.Shape();
-  outerShape.absarc(0, 0, 340, 0, Math.PI * 2, false);
-  const outerHole = new THREE.Path();
-  outerHole.absellipse(LAKE.x, -LAKE.z, LAKE.rx, LAKE.rz, 0, Math.PI * 2, true);   // shape Y → world −Z
-  outerShape.holes.push(outerHole);
-  const outerGeo = new THREE.ShapeGeometry(outerShape, 64);
-  { const ouv = outerGeo.attributes.uv, opos = outerGeo.attributes.position, D = 680;
-    for (let i = 0; i < ouv.count; i++) ouv.setXY(i, opos.getX(i) / D + 0.5, opos.getY(i) / D + 0.5); }
-  const outer = new THREE.Mesh(outerGeo, outerMat);
-  outer.rotation.x = -Math.PI / 2; outer.position.y = -0.06; outer.receiveShadow = true;
-  grp.add(outer);
-  // v6.0: the asphalt disc carries a real ELLIPSE HOLE where the lake sits —
-  // the basin below is visible through it, not painted on top of the street
-  const roadShape = new THREE.Shape();
-  roadShape.absarc(0, 0, radius + 0.5, 0, Math.PI * 2, false);
-  const lakeHole = new THREE.Path();
-  lakeHole.absellipse(LAKE.x, -LAKE.z, LAKE.rx, LAKE.rz, 0, Math.PI * 2, true);   // shape Y → world −Z
-  roadShape.holes.push(lakeHole);
-  const roadGeo = new THREE.ShapeGeometry(roadShape, 48);
-  { // ShapeGeometry UVs are raw coordinates — remap to 0..1 like the old circle
-    const ruv = roadGeo.attributes.uv, rpos = roadGeo.attributes.position, D = 2 * (radius + 0.5);
-    for (let i = 0; i < ruv.count; i++) ruv.setXY(i, rpos.getX(i) / D + 0.5, rpos.getY(i) / D + 0.5);
+  // ── ground: explicit, non-overlapping rectangles ───────────────────────────
+  // The road network is swept out of a grid of cells so no two asphalt planes
+  // ever share a pixel (coplanar overlap = z-fighting). Anything that is not a
+  // street is simply not drawn as one.
+  function flatRect(x0, x1, z0, z1, tile) {
+    const w = x1 - x0, d = z1 - z0;
+    const g = new THREE.PlaneGeometry(w, d);
+    g.rotateX(-Math.PI / 2);
+    const uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / tile, uv.getY(i) * d / tile);
+    g.translate((x0 + x1) / 2, 0, (z0 + z1) / 2);
+    return g;
   }
-  const road = new THREE.Mesh(roadGeo, asphaltMat);
-  road.rotation.x = -Math.PI / 2; road.receiveShadow = true;
-  grp.add(road);
-  groundList.push(outer, road);   // v5.0: the raycastable ground set
-
-  // ── v6.0 THE LAKE: sloped bank, sandy bed, live water, stone shore, pier ───
+  const edges = new Set([-HX, HX, -RING_O, -RING_I, RING_I, RING_O, -WALK_O, WALK_O]);
+  for (const a of LINES) { edges.add(a - HALF); edges.add(a + HALF); }
+  const E = [...edges].sort((a, b) => a - b);
+  const roadGeos = [], walkGeos = [], grassGeos = [];
+  for (let i = 0; i < E.length - 1; i++) for (let j = 0; j < E.length - 1; j++) {
+    const x0 = E[i], x1 = E[i + 1], z0 = E[j], z1 = E[j + 1];
+    const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+    if (isRoad(mx, mz)) roadGeos.push(flatRect(x0, x1, z0, z1, 4));
+    else if (Math.abs(mx) > RING_O || Math.abs(mz) > RING_O) {
+      if (Math.abs(mx) > WALK_O || Math.abs(mz) > WALK_O) grassGeos.push(flatRect(x0, x1, z0, z1, 3));
+      else walkGeos.push(flatRect(x0, x1, z0, z1, 2));
+    }
+  }
+  // the harbour promenade: one paved apron with the basin cut out of it
   {
-    const lakeSandMat = new THREE.MeshStandardMaterial({ color: 0x9a8a68, roughness: 1, side: THREE.DoubleSide,
+    const sh = new THREE.Shape();
+    sh.moveTo(-54, -54); sh.lineTo(-6, -54); sh.lineTo(-6, -6); sh.lineTo(-54, -6); sh.closePath();
+    const hole = new THREE.Path();
+    hole.absellipse(LAKE.x, -LAKE.z, LAKE.rx, LAKE.rz, 0, Math.PI * 2, true);
+    sh.holes.push(hole);
+    const g = new THREE.ShapeGeometry(sh, 48);
+    const uv = g.attributes.uv, pos = g.attributes.position;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / 2, pos.getY(i) / 2);
+    g.rotateX(-Math.PI / 2);
+    walkGeos.push(g);
+  }
+  const roadMesh = new THREE.Mesh(cityMerge(roadGeos), asphaltMat);
+  roadMesh.position.y = 0.02; roadMesh.receiveShadow = true;
+  const walkMesh = new THREE.Mesh(cityMerge(walkGeos), sidewalkMat);
+  walkMesh.position.y = GY; walkMesh.receiveShadow = true;
+  const vergeMesh = new THREE.Mesh(cityMerge(grassGeos), grassMat);
+  vergeMesh.position.y = 0.06; vergeMesh.receiveShadow = true;
+  grp.add(roadMesh, walkMesh, vergeMesh);
+
+  // Terrain under the district, and the far ground the skyline stands on.
+  // Both are cut open over the basin: a solid plane at y = -0.04 would lie
+  // ABOVE the water at -0.5 and the harbour would render as a grass field.
+  function groundPlate(half, hole) {
+    const sh = new THREE.Shape();
+    sh.moveTo(-half, -half); sh.lineTo(half, -half); sh.lineTo(half, half); sh.lineTo(-half, half); sh.closePath();
+    if (hole) {
+      const p = new THREE.Path();
+      p.absellipse(hole.x, -hole.z, hole.rx, hole.rz, 0, Math.PI * 2, true);
+      sh.holes.push(p);
+    }
+    const g = new THREE.ShapeGeometry(sh, 64);
+    const uv = g.attributes.uv, pos = g.attributes.position;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / 3, pos.getY(i) / 3);
+    g.rotateX(-Math.PI / 2);
+    return g;
+  }
+  const terrain = new THREE.Mesh(groundPlate(HX + 6, LAKE), grassMat);
+  terrain.position.y = -0.04; terrain.receiveShadow = true;
+  // the far ground stops where the district starts, so it can never cover it
+  const farShape = new THREE.Shape();
+  farShape.moveTo(-800, -800); farShape.lineTo(800, -800); farShape.lineTo(800, 800); farShape.lineTo(-800, 800); farShape.closePath();
+  const farHole = new THREE.Path();
+  const fh = HX + 6;
+  farHole.moveTo(-fh, -fh); farHole.lineTo(-fh, fh); farHole.lineTo(fh, fh); farHole.lineTo(fh, -fh); farHole.closePath();
+  farShape.holes.push(farHole);
+  const farGeo = new THREE.ShapeGeometry(farShape, 1);
+  const fuv = farGeo.attributes.uv, fpos = farGeo.attributes.position;
+  for (let i = 0; i < fuv.count; i++) fuv.setXY(i, fpos.getX(i) / 24, fpos.getY(i) / 24);
+  farGeo.rotateX(-Math.PI / 2);
+  const farGround = new THREE.Mesh(farGeo,
+    new THREE.MeshStandardMaterial({ color: 0x4a4a48, roughness: 1 }));
+  farGround.position.y = -0.16;
+  grp.add(terrain, farGround);
+
+  // ── block slabs: kerb, lot, park lawn, plaza paving ────────────────────────
+  const lotGeos = [], parkGeos = [], plazaGeos = [], kerbGeos = [];
+  for (const cx of CENTERS) for (const cz of CENTERS) {
+    const t = blockType(cx, cz);
+    if (t === 'basin') continue;
+    const h = BLOCK / 2;
+    const kg = new THREE.BoxGeometry(BLOCK + 0.3, GY, BLOCK + 0.3);
+    kg.translate(cx, GY / 2, cz);
+    kerbGeos.push(kg);
+    if (t === 'park') {
+      const g = flatRect(cx - h + 0.15, cx + h - 0.15, cz - h + 0.15, cz + h - 0.15, 3);
+      g.translate(0, GY + 0.01, 0); parkGeos.push(g);
+    } else if (t === 'plaza') {
+      const g = flatRect(cx - h + 0.15, cx + h - 0.15, cz - h + 0.15, cz + h - 0.15, 1.6);
+      g.translate(0, GY + 0.01, 0); plazaGeos.push(g);
+    } else {
+      const g = flatRect(cx - LOT / 2, cx + LOT / 2, cz - LOT / 2, cz + LOT / 2, 2);
+      g.translate(0, GY + 0.005, 0); lotGeos.push(g);
+    }
+  }
+  for (const [list, mat] of [[kerbGeos, kerbMat], [lotGeos, sidewalkMat], [parkGeos, grassMat], [plazaGeos, sidewalkMat]]) {
+    if (!list.length) continue;
+    const m = new THREE.Mesh(cityMerge(list), mat);
+    m.receiveShadow = true; grp.add(m);
+  }
+
+  // ── THE HARBOUR BASIN ──────────────────────────────────────────────────────
+  {
+    const sandMat = new THREE.MeshStandardMaterial({ color: 0x9a8a68, roughness: 1, side: THREE.DoubleSide,
       normalMap: pbrGround.normalMap, roughnessMap: pbrGround.roughnessMap, normalScale: new THREE.Vector2(0.5, 0.5) });
     const H = -LAKE.bed + 0.06;
-    const bank = new THREE.Mesh(new THREE.CylinderGeometry(1, 0.78, H, 48, 1, true), lakeSandMat);
+    const bank = new THREE.Mesh(new THREE.CylinderGeometry(1, 0.76, H, 56, 1, true), sandMat);
     bank.scale.set(LAKE.rx, 1, LAKE.rz);
     bank.position.set(LAKE.x, 0.03 - H / 2, LAKE.z);
     bank.receiveShadow = true;
-    const bedMat = new THREE.MeshStandardMaterial({ color: 0x6f6448, roughness: 1 });
-    const bed = new THREE.Mesh(new THREE.CircleGeometry(1, 48), bedMat);
-    bed.rotation.x = -Math.PI / 2; bed.scale.set(LAKE.rx * 0.78, LAKE.rz * 0.78, 1);
+    const bed = new THREE.Mesh(new THREE.CircleGeometry(1, 56), new THREE.MeshStandardMaterial({ color: 0x6f6448, roughness: 1 }));
+    bed.rotation.x = -Math.PI / 2; bed.scale.set(LAKE.rx * 0.76, LAKE.rz * 0.76, 1);
     bed.position.set(LAKE.x, LAKE.bed, LAKE.z); bed.receiveShadow = true;
     const lakeWaterMat = makeLakeWaterMat(LAKE);
     G.lakeWaterMat = lakeWaterMat;
-    const surf = new THREE.Mesh(new THREE.CircleGeometry(1, 72), lakeWaterMat);
-    surf.rotation.x = -Math.PI / 2; surf.scale.set(LAKE.rx * 0.99, LAKE.rz * 0.99, 1);
+    const surf = new THREE.Mesh(new THREE.CircleGeometry(1, 80), lakeWaterMat);
+    surf.rotation.x = -Math.PI / 2; surf.scale.set(LAKE.rx * 0.995, LAKE.rz * 0.995, 1);
     surf.position.set(LAKE.x, LAKE.level, LAKE.z);
     surf.renderOrder = 1;
     syncLakeWater();
-    const shore = new THREE.Mesh(new THREE.RingGeometry(0.985, 1.05, 56), stoneMat);
+    const shore = new THREE.Mesh(new THREE.RingGeometry(0.985, 1.06, 64), stoneMat);
     shore.rotation.x = -Math.PI / 2; shore.scale.set(LAKE.rx, LAKE.rz, 1);
-    shore.position.set(LAKE.x, 0.035, LAKE.z); shore.receiveShadow = true;
+    shore.position.set(LAKE.x, GY + 0.02, LAKE.z); shore.receiveShadow = true;
     grp.add(bank, bed, surf, shore);
-    // reed clusters + shore rocks (instanced, one draw call each)
+
     const reedSpots = [], rockSpots = [];
-    for (let i = 0; i < 64; i++) {
-      const a = rng() * Math.PI * 2, n = 0.9 + rng() * 0.08;
+    for (let i = 0; i < 72; i++) {
+      const a = rng() * Math.PI * 2, n = 0.9 + rng() * 0.07;
       const rx2 = LAKE.x + Math.cos(a) * LAKE.rx * n, rz2 = LAKE.z + Math.sin(a) * LAKE.rz * n;
-      if (rng() < 0.72) reedSpots.push([rx2, rz2, 0.7 + rng() * 0.9, rng() * Math.PI]);
+      if (rng() < 0.7) reedSpots.push([rx2, rz2, 0.7 + rng() * 0.9, rng() * Math.PI]);
       else rockSpots.push([rx2, rz2, 0.35 + rng() * 0.5, rng() * Math.PI]);
     }
-    const reedMat = new THREE.MeshStandardMaterial({ color: 0x5d7a3a, roughness: 1 });
-    const reeds = new THREE.InstancedMesh(new THREE.ConeGeometry(0.09, 1.5, 5), reedMat, reedSpots.length);
+    const reeds = new THREE.InstancedMesh(new THREE.ConeGeometry(0.09, 1.5, 5), new THREE.MeshStandardMaterial({ color: 0x5d7a3a, roughness: 1 }), reedSpots.length);
     reedSpots.forEach((s, i) => {
       _e.set(rand(-0.12, 0.12), s[3], rand(-0.12, 0.12)); _q.setFromEuler(_e);
-      _m4.compose(new THREE.Vector3(s[0], 0.45 * s[2] - 0.15, s[1]), _q, new THREE.Vector3(s[2], s[2], s[2]));
+      _m4.compose(_p.set(s[0], 0.45 * s[2] - 0.2, s[1]), _q, _s.set(s[2], s[2], s[2]));
       reeds.setMatrixAt(i, _m4);
     });
     reeds.instanceMatrix.needsUpdate = true;
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x7d7a72, roughness: 0.95 });
-    const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.5, 0), rockMat, rockSpots.length);
+    const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.5, 0), new THREE.MeshStandardMaterial({ color: 0x7d7a72, roughness: 0.95 }), rockSpots.length);
     rockSpots.forEach((s, i) => {
       _e.set(rng() * 0.5, s[3], rng() * 0.5); _q.setFromEuler(_e);
-      _m4.compose(new THREE.Vector3(s[0], 0.05, s[1]), _q, new THREE.Vector3(s[2], s[2] * 0.7, s[2]));
+      _m4.compose(_p.set(s[0], 0.02, s[1]), _q, _s.set(s[2], s[2] * 0.7, s[2]));
       rocks.setMatrixAt(i, _m4);
     });
     rocks.instanceMatrix.needsUpdate = true;
     rocks.castShadow = propShadows;
     grp.add(reeds, rocks);
-    // a wooden pier reaches out from the east shore — standable, fishable, fightable
+
+    // the pier reaches west from the east shore — standable, fightable
     const pierMat = new THREE.MeshStandardMaterial({ color: 0x7a5c3e, roughness: 0.9 });
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.16, 2.3), pierMat);
-    deck.position.set(LAKE.x + LAKE.rx - 3.2, 0.16, LAKE.z);
+    const px = LAKE.x + LAKE.rx - 3.4;
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.18, 2.4), pierMat);
+    deck.position.set(px, GY + 0.06, LAKE.z);
     deck.castShadow = castShadows; deck.receiveShadow = true;
     grp.add(deck);
-    for (const px of [-2.9, 0, 2.9]) for (const pz of [-0.95, 0.95]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 2.6, 6), pierMat);
-      post.position.set(LAKE.x + LAKE.rx - 3.2 + px, -1.1, LAKE.z + pz);
-      grp.add(post);
+    const postGeos = [];
+    for (const ox of [-3.1, 0, 3.1]) for (const oz of [-1.0, 1.0]) {
+      const g = new THREE.CylinderGeometry(0.11, 0.13, 2.8, 6);
+      g.translate(px + ox, GY - 1.3, LAKE.z + oz);
+      postGeos.push(g);
     }
-    obstacles.push({ x: LAKE.x + LAKE.rx - 3.2, z: LAKE.z, r: 3.8, hw: 3.6, hd: 1.15, h: 0.24, box: true });
+    grp.add(new THREE.Mesh(cityMerge(postGeos), pierMat));
+    obstacles.push({ x: px, z: LAKE.z, r: 4.0, hw: 3.8, hd: 1.2, h: GY + 0.15, box: true });
+
+    // boathouse on the north apron — a real building with a real footprint
+    const bhx = LAKE.x - 8, bhz = LAKE.z - LAKE.rz - 4.6;
+    const bh = new THREE.Mesh(cityScaleBoxUV(new THREE.BoxGeometry(9, 5.2, 6), 9, 5.2, 6, 7.5), facadeMats[2]);
+    bh.position.set(bhx, GY + 2.6, bhz);
+    bh.castShadow = castShadows; bh.receiveShadow = true;
+    const bhRoof = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.4, 6.6), roofMat);
+    bhRoof.position.set(bhx, GY + 5.4, bhz); bhRoof.castShadow = castShadows;
+    grp.add(bh, bhRoof);
+    obstacles.push({ x: bhx, z: bhz, r: Math.hypot(4.5, 3), hw: 4.5, hd: 3, h: GY + 5.6, box: true });
   }
 
-  // ── street grid: dashed center lines (one instanced draw call) ─────────────
-  const LINES = [-92, -69, -46, -23, 0, 23, 46, 69, 92];   // v5.0: 9 streets each way — TWICE the area, room for thirty benders
-  const ROAD_W = 9, HALF = ROAD_W / 2;
-  {
-    const spots = [];
-    for (const a of LINES) {
-      for (let s = -96; s <= 96; s += 6.5) {
-        if (LINES.some((l) => Math.abs(s - l) < HALF + 2.6)) continue;   // keep crossings clean
-        if (Math.hypot(a, s) > radius - 2) continue;
-        if (!inLake(a, s)) spots.push([a, s, Math.PI / 2]);              // road along z at x=a
-        if (!inLake(s, a)) spots.push([s, a, 0]);                        // road along x at z=a
-      }
-    }
-    const dashes = new THREE.InstancedMesh(new THREE.BoxGeometry(2.6, 0.02, 0.34), dashMat, spots.length);
-    spots.forEach((s, i) => {
-      _e.set(0, s[2], 0); _q.setFromEuler(_e);
-      _m4.compose(new THREE.Vector3(s[0], 0.021, s[1]), _q, _one);
-      dashes.setMatrixAt(i, _m4);
-    });
-    dashes.instanceMatrix.needsUpdate = true;
-    grp.add(dashes);
+  // ── BUILDINGS ──────────────────────────────────────────────────────────────
+  const bodies = [], caps = [], lids = [], bases = [], plantGeos = [];
+  const aptSpots = [];
+  function addBox(list, bx, by, bz, w, h, d, tile) {
+    const g = tile ? cityScaleBoxUV(new THREE.BoxGeometry(w, h, d), w, h, d, tile) : new THREE.BoxGeometry(w, h, d);
+    g.translate(bx, by, bz);
+    list.push(g);
+    return g;
   }
-
-  // ── blocks: sidewalk slabs, buildings, parks ───────────────────────────────
-  const bodies = [], caps = [], lids = [], bases = [];
-  const acSpots = [], treeSpots = [], lampSpots = [], carSpots = [], tankSpots = [];
-  const benchSpots = [], binSpots = [], hydSpots = [], mhSpots = [], planterSpots = [];
-  // v6.0 ZONING: the downtown core keeps its towers but with OPEN LOTS between
-  // them, two civic PLAZAS north of the center give long sightlines, the lake
-  // owns the southwest, and three park blocks + the green belt stay parks.
-  const parks = [[11.5, -11.5], [34.5, 34.5], [-34.5, 34.5]];
-  const plazas = [[-11.5, 11.5], [11.5, 11.5]];
-  for (let i = 0; i < LINES.length - 1; i++) for (let j = 0; j < LINES.length - 1; j++) {
-    const cx = (LINES[i] + LINES[i + 1]) / 2, cz = (LINES[j] + LINES[j + 1]) / 2;
-    const far = Math.hypot(cx, cz);
-    if (lakeN(cx, cz) < 1.32) continue;                    // v6.0: the basin owns these blocks outright
-    // sidewalk slab (the block interior between the road edges)
-    const slab = 23 - ROAD_W;
-    const sw = new THREE.Mesh(new THREE.BoxGeometry(slab, 0.14, slab), sidewalkMat);
-    sw.position.set(cx, 0.07, cz); sw.receiveShadow = true;
-    grp.add(sw);
-    groundList.push(sw);   // v5.0
-    if (plazas.some((p) => p[0] === cx && p[1] === cz)) {
-      // OPEN CIVIC PLAZA: four planter trees + benches, ZERO towers — the
-      // skyline opens up and fights read clearly across the pavement
-      for (let t = 0; t < 4; t++) {
-        const a = t * Math.PI / 2 + Math.PI / 4, r = 4.7;
-        const tx = cx + Math.cos(a) * r, tz = cz + Math.sin(a) * r;
-        planterSpots.push([tx, tz]);
-        treeSpots.push([tx, tz, 0.85 + rng() * 0.3, rng(), 0.5]);
-        obstacles.push({ x: tx, z: tz, r: 1.15, h: 0.5 });
+  function addBody(bx, by, bz, w, h, d, tile, mat) {
+    bodies.push({ g: cityScaleBoxUV(new THREE.BoxGeometry(w, h, d), w, h, d, tile).translate(bx, by, bz), m: mat });
+  }
+  function solidBox(x, z, w, d, top) {
+    obstacles.push({ x, z, r: Math.hypot(w, d) / 2, hw: w / 2, hd: d / 2, h: top, box: true });
+  }
+  for (const cx of CENTERS) for (const cz of CENTERS) {
+    const t = blockType(cx, cz);
+    if (t === 'basin' || t === 'park' || t === 'plaza') continue;
+    if (t === 'tower') {
+      // retail podium fills the lot; the shaft rises out of it with a setback crown
+      const pod = LOT, podH = 3.8;
+      addBox(bases, cx, GY + podH / 2, cz, pod, podH, pod, podH);
+      addBox(caps, cx, GY + podH + 0.16, cz, pod + 0.5, 0.32, pod + 0.5);
+      solidBox(cx, cz, pod, pod, GY + podH + 0.32);
+      const tw = 9 + rng() * 2.4, td = 9 + rng() * 2.4;
+      const th = 30 + rng() * 24;
+      addBody(cx, GY + podH + th / 2, cz, tw, th, td, 24, facadeMats[4]);
+      addBox(caps, cx, GY + podH + th + 0.3, cz, tw + 0.6, 0.6, td + 0.6);
+      const cw = tw * 0.62, cd = td * 0.62, ch = 3.4 + rng() * 3;
+      addBody(cx, GY + podH + th + 0.6 + ch / 2, cz, cw, ch, cd, 24, facadeMats[4]);
+      addBox(lids, cx, GY + podH + th + 0.6 + ch + 0.1, cz, cw, 0.2, cd);
+      solidBox(cx, cz, tw, td, GY + podH + th + 0.6);
+      for (let k = 0; k < 3; k++) {
+        addBox(plantGeos, cx + (rng() - 0.5) * (tw - 3), GY + podH + th + 0.95, cz + (rng() - 0.5) * (td - 3), 1.5, 0.7, 1.1);
       }
-      for (let b = 0; b < 3; b++) benchSpots.push([cx + (rng() - 0.5) * 9, cz + (rng() - 0.5) * 9, rng() * Math.PI]);
-      binSpots.push([cx + (rng() - 0.5) * 10, cz + (rng() - 0.5) * 10]);
-      continue;
-    }
-    if (parks.some((p) => p[0] === cx && p[1] === cz)) {
-      // PARK: a GRASS plaza with tree clusters and benches — fights flow
-      // straight through, and it finally looks like a park, not bare asphalt
-      const grass = new THREE.Mesh(new THREE.BoxGeometry(slab, 0.13, slab), grassMat);
-      grass.position.set(cx, 0.065, cz); grass.receiveShadow = true;
-      grp.add(grass);
-      groundList.push(grass);   // v5.0
-      for (let b = 0; b < 3; b++) benchSpots.push([cx + (rng() - 0.5) * (slab - 3), cz + (rng() - 0.5) * (slab - 3), rng() * Math.PI]);
-      for (let t = 0; t < 7; t++) {
-        const a = rng() * Math.PI * 2, r = 3 + rng() * 4.6;
-        const tx = cx + Math.cos(a) * r, tz = cz + Math.sin(a) * r;
-        if (Math.hypot(tx, tz) > radius - 4) continue;
-        if (!soilOK(tx, tz)) continue;   // v5.0: soil + raycast + no-building gates
-        treeSpots.push([tx, tz, 0.9 + rng() * 0.5, rng()]);
-      }
-      continue;
-    }
-    const isDowntown = far < 30;
-    const scale = far > 52 ? Math.max(0.62, 1 - (far - 52) / 30) : 1;   // taper at the map edge
-    const maxSide = (23 - ROAD_W - 3.0) * scale;
-    const hBase = isDowntown ? 26 + rng() * 16 : far > 42 ? 7 + rng() * 5 : 10 + rng() * 6;   // v6.0: lower ring skyline = longer sightlines
-    const makeBuilding = (bx, bz, bw, bd, tall) => {
-      const h = Math.max(7, tall ? hBase + rng() * 10 + (rng() < 0.25 ? 12 : 0) : hBase * (0.7 + rng() * 0.5));
-      const mi = tall && rng() < 0.55 ? 4 : (rng() * 5) | 0;   // downtown favors glass towers
-      const g = cityScaleBoxUV(new THREE.BoxGeometry(bw, h, bd), bw, h, bd, 7.5);
-      g.translate(bx, 0.14 + h / 2, bz);
-      bodies.push({ g, m: facadeMats[mi] });
-      const cg = new THREE.BoxGeometry(bw + 0.4, 0.55, bd + 0.4);        // cornice cap
-      cg.translate(bx, 0.14 + h + 0.27, bz);
-      caps.push(cg);
-      const lg = new THREE.BoxGeometry(bw - 0.1, 0.08, bd - 0.1);        // roof lid
-      lg.translate(bx, 0.14 + h + 0.1, bz);
-      lids.push(lg);
-      const bg = new THREE.BoxGeometry(bw + 0.14, 3, bd + 0.14);         // street-level base band
-      bg.translate(bx, 1.64, bz);
-      bases.push(bg);
-      if (rng() < 0.6) acSpots.push([bx + (rng() - 0.5) * (bw - 2), 0.14 + h + 0.42, bz + (rng() - 0.5) * (bd - 2), rng() * Math.PI]);
-      if (rng() < 0.3) tankSpots.push([bx + (rng() - 0.5) * (bw - 3), 0.14 + h + 0.95, bz + (rng() - 0.5) * (bd - 3)]);
-      // REAL box collider with a real height: (hw, hd, h) — everything that
-      // pushes, bursts and lands on objects reads this from now on
-      // v5.2: the box matches the VISIBLE street-level base band (bw+0.14 wide)
-      // and rises to the cornice top (0.14 + h + 0.55) — no phantom margin
-      obstacles.push({ x: bx, z: bz, r: Math.hypot(bw + 0.14, bd + 0.14) / 2, hw: bw / 2 + 0.07, hd: bd / 2 + 0.07, h: 0.14 + h + 0.55, box: true });
-    };
-    if (isDowntown) {
-      if (rng() < 0.72) {
-        const bw = 9.5 + rng() * Math.max(1, maxSide - 9.5), bd = 9 + rng() * Math.max(1, maxSide - 9);
-        makeBuilding(cx, cz, bw, bd, true);                              // one tall tower per downtown block
-      } else {
-        // v6.0 OPEN LOT: a breather in the skyline — planter trees + a bench,
-        // long sightlines straight through the block
-        for (let t = 0; t < 2; t++) {
-          const tx = cx + (t ? 4.5 : -4.5), tz = cz + (rng() - 0.5) * 6;
-          planterSpots.push([tx, tz]);
-          treeSpots.push([tx, tz, 0.85 + rng() * 0.35, rng(), 0.5]);
-          obstacles.push({ x: tx, z: tz, r: 1.15, h: 0.5 });
-        }
-        benchSpots.push([cx, cz + (rng() < 0.5 ? -5 : 5), rng() < 0.5 ? 0 : Math.PI / 2]);
-      }
+      addBox(plantGeos, cx, GY + podH + th + ch + 2.4, cz, 0.16, 4.2, 0.16);
+    } else if (t === 'apartment') {
+      const s = 0.55 + rng() * 0.13;
+      const yaw = rng() < 0.5 ? 0 : Math.PI / 2;
+      const sz = CityKit.size('bld_apartment') || [14.03, 26, 17.11];
+      const w = (yaw ? sz[2] : sz[0]) * s, d = (yaw ? sz[0] : sz[2]) * s, h = sz[1] * s;
+      aptSpots.push([cx, cz, s, yaw]);
+      solidBox(cx, cz, w, d, GY + h + 0.36);
+      addBox(caps, cx, GY + h + 0.18, cz, w + 0.4, 0.36, d + 0.4);
     } else {
-      // ring blocks: two 7.5 m-bay buildings side by side — sometimes just one,
-      // so the residential ring keeps gaps you can actually shoot through
-      const along = rng() < 0.5;
-      const sides = rng() < 0.3 ? [1] : [-1, 1];
-      for (const s of sides) {
-        const bw = along ? 6.2 + rng() * 1.4 : Math.min(10.5, maxSide);
-        const bd = along ? Math.min(10.5, maxSide) : 6.2 + rng() * 1.4;
-        const bx = cx + (along ? s * (bw / 2 + 0.45) : 0);
-        const bz = cz + (along ? 0 : s * (bd / 2 + 0.45));
-        makeBuilding(bx, bz, bw, bd, false);
+      // mid-rise perimeter block: four corner masses around a cross alley.
+      // The alley is a real fight lane straight through the block.
+      const bw = 5.6, off = LOT / 2 - bw / 2;
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        const bx = cx + sx * off, bz = cz + sz * off;
+        const h = 11 + rng() * 9;
+        addBody(bx, GY + h / 2, bz, bw, h, bw, 7.5, facadeMats[(rng() * 4) | 0]);
+        addBox(bases, bx, GY + 1.6, bz, bw + 0.12, 3.2, bw + 0.12, 3.2);
+        addBox(caps, bx, GY + h + 0.24, bz, bw + 0.44, 0.48, bw + 0.44);
+        addBox(lids, bx, GY + h + 0.06, bz, bw - 0.1, 0.12, bw - 0.1);
+        solidBox(bx, bz, bw + 0.12, bw + 0.12, GY + h + 0.48);
+        if (rng() < 0.55) addBox(plantGeos, bx + (rng() - 0.5) * 2.4, GY + h + 0.85, bz + (rng() - 0.5) * 2.4, 1.4, 0.7, 1.0);
       }
     }
-    for (let t = 0; t < 2; t++) {                                        // trees on the block edge
-      const a = rng() * Math.PI * 2, r = (23 - ROAD_W) / 2 - 0.5;
-      const tx = cx + Math.cos(a) * r, tz = cz + Math.sin(a) * r;
-      if (Math.hypot(tx, tz) > radius - 3) continue;
-      if (!soilOK(tx, tz)) continue;   // v5.0: NEVER inside a building — the
-      //                                  candidates that fail the building /
-      //                                  soil / raycast gates are simply skipped
-      treeSpots.push([tx, tz, 0.8 + rng() * 0.4, rng()]);
-    }
-    // street furniture: a bench + a bin + the occasional hydrant per block
-    if (rng() < 0.8) benchSpots.push([cx + (rng() - 0.5) * 6, cz + (rng() < 0.5 ? -1 : 1) * ((23 - ROAD_W) / 2 - 1.2), rng() < 0.5 ? 0 : Math.PI / 2]);
-    if (rng() < 0.7) binSpots.push([cx + (rng() - 0.5) * 10, cz + (rng() < 0.5 ? -1 : 1) * ((23 - ROAD_W) / 2 - 1.1)]);
-    if (rng() < 0.4) hydSpots.push([cx + (rng() < 0.5 ? -1 : 1) * ((23 - ROAD_W) / 2 - 0.9), cz + (rng() - 0.5) * 12]);
-    if (rng() < 0.55) mhSpots.push([cx + (rng() - 0.5) * 4, cz + (rng() - 0.5) * 20]);
   }
-  // outer boulevard: scattered trees on the green ring between the last road
-  // line and the city bound (skipping the road bands themselves)
-  for (let t = 0; t < 90; t++) {
-    const a = rng() * Math.PI * 2, r = 88 + rng() * 30;
-    const tx = Math.cos(a) * r, tz = Math.sin(a) * r;
-    if (LINES.some((l) => Math.abs(tx - l) < HALF + 1.6 || Math.abs(tz - l) < HALF + 1.6)) continue;
-    if (!soilOK(tx, tz)) continue;   // v5.0: planted in the green belt's SOIL, never bare rock
-    treeSpots.push([tx, tz, 0.85 + rng() * 0.5, rng()]);
-  }
-
-  // ── plaza fountain ON the center crossing — the city's landmark ────────────
-  {
-    const b1 = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.5, 0.9, 24), stoneMat);
-    b1.position.set(0, 0.45, 0); b1.castShadow = castShadows; b1.receiveShadow = true;
-    const wat = new THREE.Mesh(new THREE.CylinderGeometry(3.7, 3.7, 0.16, 24), waterMat);
-    wat.position.set(0, 0.86, 0);
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.78, 2.1, 12), stoneMat);
-    col.position.set(0, 1.95, 0); col.castShadow = castShadows;
-    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.1, 0.3, 16), stoneMat);
-    bowl.position.set(0, 3.1, 0); bowl.castShadow = castShadows;
-    grp.add(b1, wat, col, bowl);
-    obstacles.push({ x: 0, z: 0, r: 4.42, h: 0.95 });    // v5.2: matches the visible rim (r 4.2-4.5, h 0.9) — the old 4.6 ring blocked 0.6 m of invisible pavement
-  }
-  // ── v5.0: the two new park blocks get their own fountains ──
-  for (const pk of parks) {
-    if (pk[0] === -11.5 || pk[1] === -11.5) continue;    // the two originals keep their quiet lawn
-    const fx2 = pk[0], fz2 = pk[1];
-    const pb1 = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.8, 0.7, 20), stoneMat);
-    pb1.position.set(fx2, 0.35, fz2); pb1.castShadow = castShadows; pb1.receiveShadow = true;
-    const pw2 = new THREE.Mesh(new THREE.CylinderGeometry(2.25, 2.25, 0.14, 20), waterMat);
-    pw2.position.set(fx2, 0.68, fz2);
-    const pc2 = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.52, 1.5, 10), stoneMat);
-    pc2.position.set(fx2, 1.4, fz2); pc2.castShadow = castShadows;
-    grp.add(pb1, pw2, pc2);
-    obstacles.push({ x: fx2, z: fz2, r: 2.68, h: 0.75 });   // v5.2: matches the visible rim (r 2.6-2.8, h 0.7)
-  }
-
-  // ── buildings merged into a handful of draw calls ──────────────────────────
   {
     const byMat = new Map();
     for (const b of bodies) {
@@ -10428,287 +10633,377 @@ function buildCityIntoScene(radius) {
       arr.push(b.g);
       byMat.set(b.m, arr);
     }
-    let meshCount = 0;
     for (const [m, arr] of byMat) {
       const mesh = new THREE.Mesh(cityMerge(arr), m);
       mesh.castShadow = castShadows; mesh.receiveShadow = true;
-      grp.add(mesh); meshCount++;
+      grp.add(mesh);
     }
-    const capMesh = new THREE.Mesh(cityMerge(caps), roofMat);
-    capMesh.castShadow = castShadows; capMesh.receiveShadow = true;
-    grp.add(capMesh); meshCount++;
-    const lidMesh = new THREE.Mesh(cityMerge(lids), roofMat);
-    lidMesh.receiveShadow = true;
-    grp.add(lidMesh); meshCount++;
-    const baseMesh = new THREE.Mesh(cityMerge(bases), baseMat);
-    baseMesh.castShadow = castShadows; baseMesh.receiveShadow = true;
-    grp.add(baseMesh); meshCount++;
-    if (acSpots.length) {
-      const acs = new THREE.InstancedMesh(new THREE.BoxGeometry(1.5, 0.7, 1.1), roofMat, acSpots.length);
-      acSpots.forEach((s, i) => {
-        _e.set(0, s[3], 0); _q.setFromEuler(_e);
-        _m4.compose(new THREE.Vector3(s[0], s[1], s[2]), _q, _one);
-        acs.setMatrixAt(i, _m4);
-      });
-      acs.instanceMatrix.needsUpdate = true;
-      acs.castShadow = propShadows;
-      grp.add(acs); meshCount++;
+    for (const [list, mat, cast] of [[caps, roofMat, true], [lids, roofMat, false], [bases, baseMat, true], [plantGeos, roofMat, false]]) {
+      if (!list.length) continue;
+      const mesh = new THREE.Mesh(cityMerge(list), mat);
+      mesh.castShadow = cast && castShadows; mesh.receiveShadow = true;
+      grp.add(mesh);
     }
   }
-
-  // ── street lamps (instanced pole + emissive head — ZERO real lights) ───────
-  {
-    for (const a of LINES) for (const b of LINES) {
-      if (Math.hypot(a, b) > radius - 6 || (a === 0 && b === 0)) continue;
-      if (inLake(a + HALF + 0.9, b + HALF + 0.9)) continue;              // v6.0: no lamps in the water
-      lampSpots.push([a + HALF + 0.9, b + HALF + 0.9]);
-    }
-    for (const a of LINES) {
-      if (Math.abs(a) < radius - 10 && Math.abs(a) > 1) {
-        if (!inLake(a + HALF + 0.9, 0)) lampSpots.push([a + HALF + 0.9, 0]);
-        if (!inLake(0, a - HALF - 0.9)) lampSpots.push([0, a - HALF - 0.9]);
-      }
-    }
-    const n = lampSpots.length;
-    const poles = CityKit.inst('lamp_pole', new THREE.CylinderGeometry(0.09, 0.13, 4.7, 6), lampPoleMat, n);
-    const heads = CityKit.inst('lamp_head', new THREE.BoxGeometry(0.55, 0.2, 0.26), lampHeadMat, n);
-    lampSpots.forEach((s, i) => {
-      _q.identity();
-      _m4.compose(new THREE.Vector3(s[0], 2.35, s[1]), _q, _one);
-      poles.setMatrixAt(i, _m4);
-      _m4.compose(new THREE.Vector3(s[0], 4.72, s[1]), _q, _one);
-      heads.setMatrixAt(i, _m4);
-      const ob = { x: s[0], z: s[1], r: 0.16, h: 4.7 };
-      obstacles.push(ob);
-      PropDamage.register('lamp', s[0], s[1], ob, [
-        { im: poles, i, pos: [s[0], 2.35, s[1]], scl: [1, 1, 1], yaw: 0 },
-        { im: heads, i, pos: [s[0], 4.72, s[1]], scl: [1, 1, 1], yaw: 0 },
-      ], { color: 0x4c4f55, hp: 30, glowIdx: i });
+  // the kit's PBR apartment blocks — one InstancedMesh per material slice
+  if (aptSpots.length) {
+    const fb = new THREE.BoxGeometry(14.03, 26, 17.11); fb.translate(0, 13, 0);
+    const apt = CityKit.prop('bld_apartment', aptSpots.length, fb, facadeMats[1]);
+    aptSpots.forEach((s, i) => {
+      _e.set(0, s[3], 0); _q.setFromEuler(_e);
+      _m4.compose(_p.set(s[0], GY, s[1]), _q, _s.set(s[2], s[2], s[2]));
+      apt.set(i, _m4);
     });
-    poles.instanceMatrix.needsUpdate = true; heads.instanceMatrix.needsUpdate = true;
-    poles.castShadow = propShadows;
-    grp.add(poles, heads);
-    LampGlow.build(lampSpots, grp);   // v6.0: warm halos on every lamp head
+    apt.flush();
+    apt.shadow(castShadows, true);
+    grp.add(apt.grp);
   }
 
-  // ── trees (instanced trunk + two canopy layers, per-instance greens) ───────
+  // ── street markings ────────────────────────────────────────────────────────
   {
-    const n = treeSpots.length;
-    const trunks = CityKit.inst('tree_trunk', new THREE.CylinderGeometry(0.14, 0.2, 2.3, 6), trunkMat, n);
-    const c1 = CityKit.inst('tree_canopy1', new THREE.IcosahedronGeometry(1.55, 0), leafMat, n);
-    const c2 = CityKit.inst('tree_canopy2', new THREE.IcosahedronGeometry(1.05, 0), leafMat, n);
-    const greens = [0x4d7a3a, 0x5c8a40, 0x3f6d33, 0x6b9448, 0x55803d];
-    treeSpots.forEach((s, i) => {
-      const sc = s[2], tx = s[0], tz = s[1], ty = s[4] || 0;   // v6.0: planter trees stand 0.5 m up
-      _q.identity();
-      _m4.compose(new THREE.Vector3(tx, (1.15 * sc) + ty, tz), _q, new THREE.Vector3(sc, sc, sc));
-      trunks.setMatrixAt(i, _m4);
-      _m4.compose(new THREE.Vector3(tx, (3.2 * sc) + ty, tz), _q, new THREE.Vector3(sc, sc * 1.15, sc));
-      c1.setMatrixAt(i, _m4);
-      _m4.compose(new THREE.Vector3(tx, (4.2 * sc) + ty, tz), _q, new THREE.Vector3(sc, sc, sc));
-      c2.setMatrixAt(i, _m4);
-      const col = new THREE.Color(greens[(s[3] * greens.length) | 0]);
-      c1.setColorAt(i, col);
-      c2.setColorAt(i, col.clone().multiplyScalar(1.12));
-      const ob = { x: tx, z: tz, r: 0.26, h: 2.6 + ty };   // v5.2: trunk visual radius ≤ 0.26
-      obstacles.push(ob);
-      PropDamage.register('tree', tx, tz, ob, [
-        { im: trunks, i, pos: [tx, 1.15 * sc + ty, tz], scl: [sc, sc, sc], yaw: 0 },
-        { im: c1, i, pos: [tx, 3.2 * sc + ty, tz], scl: [sc, sc * 1.15, sc], yaw: 0, baseColor: col.getHex() },
-        { im: c2, i, pos: [tx, 4.2 * sc + ty, tz], scl: [sc, sc, sc], yaw: 0, baseColor: col.clone().multiplyScalar(1.12).getHex() },
-      ], { yaw: s[3] * Math.PI * 2, color: 0x6e4f34, hp: 45 });
-    });
-    trunks.instanceMatrix.needsUpdate = true;
-    c1.instanceMatrix.needsUpdate = true; c2.instanceMatrix.needsUpdate = true;
-    if (c1.instanceColor) c1.instanceColor.needsUpdate = true;
-    if (c2.instanceColor) c2.instanceColor.needsUpdate = true;
-    c1.castShadow = propShadows; c2.castShadow = propShadows;
-    grp.add(trunks, c1, c2);
-  }
-
-  // ── parked cars (instanced bodies with per-instance color + glass cabins) ──
-  {
-    const palette = [0xb4443c, 0x3c6fb4, 0xd8d8da, 0x2e3236, 0xd9a531, 0x5a705a, 0x8a4f9e];
+    const dash = [], cross = [], mh = [];
+    const nearLine = (v, pad) => LINES.some((l) => Math.abs(v - l) < HALF + pad);
     for (const a of LINES) {
-      for (let s = -96; s <= 96; s += 7) {
-        if (LINES.some((l) => Math.abs(s - l) < HALF + 4.2)) continue;   // keep crossings clear
-        if (rng() < 0.42) continue;                                      // not every slot is taken
-        if (Math.hypot(a, s) > radius - 6) continue;
-        if (rng() < 0.5) { const cx2 = a + (rng() < 0.5 ? -3.4 : 3.4); if (!inLake(cx2, s)) carSpots.push([cx2, s, 0]); }
-        else { const cz2 = a + (rng() < 0.5 ? -3.4 : 3.4); if (!inLake(s, cz2)) carSpots.push([s, cz2, 1]); }
+      for (let s = -RING_I + 3; s <= RING_I - 3; s += 6.5) {
+        if (nearLine(s, 2.6)) continue;
+        if (!inBasin(a, s)) dash.push([a, s, Math.PI / 2]);
+        if (!inBasin(s, a)) dash.push([s, a, 0]);
       }
     }
-    if (carSpots.length) {
-      const bodiesIM = CityKit.inst('car_body', new THREE.BoxGeometry(4.1, 1.05, 1.85), carBodyMat, carSpots.length);
-      const cabinsIM = CityKit.inst('car_cabin', new THREE.BoxGeometry(2.15, 0.78, 1.62), carGlassMat, carSpots.length);
-      const wheelGeo = CityKit.g('car_wheels');
-      const wheelsIM = wheelGeo ? new THREE.InstancedMesh(wheelGeo, CityKit.m('car_wheels') || new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.85, metalness: 0.1 }), carSpots.length) : null;
-      carSpots.forEach((s, i) => {
-        // axis 0 → parked on a z-running road: the car's length runs along Z
-        const yaw = s[2] === 0 ? Math.PI / 2 : 0;
-        _e.set(0, yaw, 0); _q.setFromEuler(_e);
-        _m4.compose(new THREE.Vector3(s[0], 0.72, s[1]), _q, _one);
-        bodiesIM.setMatrixAt(i, _m4);
-        const cx2 = s[0] + (s[2] === 0 ? 0 : -0.35);
-        const cz2 = s[1] + (s[2] === 0 ? -0.35 : 0);
-        _m4.compose(new THREE.Vector3(cx2, 1.55, cz2), _q, _one);
-        cabinsIM.setMatrixAt(i, _m4);
-        if (wheelsIM) { _m4.compose(new THREE.Vector3(s[0], 0.23, s[1]), _q, _one); wheelsIM.setMatrixAt(i, _m4); }
-        const col = palette[(rng() * palette.length) | 0];
-        bodiesIM.setColorAt(i, new THREE.Color(col));
-        // a car is a BOX: long axis follows the road it parked on (axis 0 =
-        // z-running road → the car runs along z), and you can JUMP ON IT
-        // v5.2: width matches the 1.85 m body, height matches the cabin roof
-        // (top ≈ 1.94) — you land ON the roof, projectiles stop at the glass
-        const ob = s[2] === 0
-          ? { x: s[0], z: s[1], r: 2.2, hw: 0.93, hd: 2.05, h: 1.9, box: true }
-          : { x: s[0], z: s[1], r: 2.2, hw: 2.05, hd: 0.93, h: 1.9, box: true };
-        obstacles.push(ob);
-        const carParts = [
-          { im: bodiesIM, i, pos: [s[0], 0.72, s[1]], scl: [1, 1, 1], yaw, baseColor: col },
-          { im: cabinsIM, i, pos: [cx2, 1.55, cz2], scl: [1, 1, 1], yaw },
-        ];
-        if (wheelsIM) carParts.push({ im: wheelsIM, i, pos: [s[0], 0.23, s[1]], scl: [1, 1, 1], yaw });
-        PropDamage.register('car', s[0], s[1], ob, carParts, { yaw, color: col, hp: 60 });
-      });
-      bodiesIM.instanceMatrix.needsUpdate = true; cabinsIM.instanceMatrix.needsUpdate = true;
-      if (bodiesIM.instanceColor) bodiesIM.instanceColor.needsUpdate = true;
-      bodiesIM.castShadow = propShadows; cabinsIM.castShadow = propShadows;
-      grp.add(bodiesIM, cabinsIM);
-      if (wheelsIM) { wheelsIM.instanceMatrix.needsUpdate = true; wheelsIM.castShadow = propShadows; grp.add(wheelsIM); }
+    const rc = (RING_I + RING_O) / 2;
+    for (let s = -RING_I + 4; s <= RING_I - 4; s += 6.5) {
+      dash.push([s, -rc, 0], [s, rc, 0], [-rc, s, Math.PI / 2], [rc, s, Math.PI / 2]);
     }
-  }
+    const dashes = new THREE.InstancedMesh(new THREE.BoxGeometry(2.6, 0.02, 0.34), dashMat, dash.length);
+    dash.forEach((s, i) => {
+      _e.set(0, s[2], 0); _q.setFromEuler(_e);
+      _m4.compose(_p.set(s[0], 0.045, s[1]), _q, _one);
+      dashes.setMatrixAt(i, _m4);
+    });
+    dashes.instanceMatrix.needsUpdate = true;
+    grp.add(dashes);
 
-  // ── v5.0 DYNAMIC TRAFFIC: the streets belong to MOVING cars ──
-  // CityTraffic.boot derives its lanes from this grid; the cars spawn lazily
-  // the moment the city goes live, drive the right-hand lanes, brake for
-  // benders and shove anyone clipped inside their footprint.
-  G.cityGrid = { lines: LINES, half: HALF, R: radius };
-
-  // ── crosswalks at every crossing (one instanced draw call) ────────────────
-  {
-    const spots = [];
     for (const a of LINES) for (const b of LINES) {
-      if (Math.hypot(a, b) > radius - 4 || (a === 0 && b === 0)) continue;   // the fountain owns the middle
-      if (inLake(a, b)) continue;                                            // v6.0: no crosswalks over open water
-      for (let k = -2; k <= 2; k++) {
-        const off = k * 1.15;
-        spots.push([a + off, b - HALF - 1.35, 0]);
-        spots.push([a + off, b + HALF + 1.35, 0]);
-        spots.push([a - HALF - 1.35, b + off, 1]);
-        spots.push([a + HALF + 1.35, b + off, 1]);
+      if (inBasin(a, b)) continue;
+      for (let k = -3; k <= 3; k++) {
+        const off = k * 1.25;
+        cross.push([a + off, b - HALF - 1.5, 0], [a + off, b + HALF + 1.5, 0]);
+        cross.push([a - HALF - 1.5, b + off, 1], [a + HALF + 1.5, b + off, 1]);
       }
+      if (rng() < 0.6) mh.push([a + rand(-3, 3), b + rand(-3, 3)]);
     }
-    const cwMat = new THREE.MeshStandardMaterial({ color: 0xd6d4cb, roughness: 0.9 });
-    const cw = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.02, 2.3), cwMat, spots.length);
-    spots.forEach((s, i) => {
+    const cw = new THREE.InstancedMesh(new THREE.BoxGeometry(0.55, 0.02, 2.6), new THREE.MeshStandardMaterial({ color: 0xd6d4cb, roughness: 0.9 }), cross.length);
+    cross.forEach((s, i) => {
       _e.set(0, s[2] === 0 ? 0 : Math.PI / 2, 0); _q.setFromEuler(_e);
-      _m4.compose(new THREE.Vector3(s[0], 0.022, s[1]), _q, _one);
+      _m4.compose(_p.set(s[0], 0.046, s[1]), _q, _one);
       cw.setMatrixAt(i, _m4);
     });
     cw.instanceMatrix.needsUpdate = true;
     grp.add(cw);
+    if (mh.length) {
+      const m = new THREE.InstancedMesh(new THREE.CircleGeometry(0.55, 12), new THREE.MeshStandardMaterial({ color: 0x1f2125, roughness: 0.55, metalness: 0.35 }), mh.length);
+      // CircleGeometry faces +Z, so it must be laid flat — an identity rotation
+      // stood every cover upright in the carriageway as a black half-disc.
+      _e.set(-Math.PI / 2, 0, 0); _q.setFromEuler(_e);
+      mh.forEach((s, i) => { _m4.compose(_p.set(s[0], 0.042, s[1]), _q, _one); m.setMatrixAt(i, _m4); });
+      m.instanceMatrix.needsUpdate = true;
+      grp.add(m);
+    }
   }
 
-  // ── manholes + roof water tanks + benches / bins / hydrants ───────────────
+  // ── STREET FURNITURE — every piece gated by zoning + overlap ───────────────
+  const lampSpots = [], treeSpots = [], saplingSpots = [], carSpots = [];
+  const kitSpots = {};
+  function kitJob(name, x, z, yaw, allow, hp) {
+    const col = KIT_COL[name] || { r: 0.4 };
+    const sz = CityKit.size(name) || [0.8, 1, 0.8];
+    const c = Math.abs(Math.cos(yaw)), s = Math.abs(Math.sin(yaw));
+    const hw = col.hw != null ? col.hw * c + col.hd * s : col.r;
+    const hd = col.hw != null ? col.hw * s + col.hd * c : col.r;
+    const r = Math.max(hw, hd);
+    // a candidate that fails the gate is nudged, never forced through it
+    let spot = null;
+    if (placeOK(x, z, r, allow)) spot = [x, z];
+    else {
+      for (let k = 0; k < 8 && !spot; k++) {
+        const jx = x + rand(-1.3, 1.3), jz = z + rand(-1.3, 1.3);
+        if (placeOK(jx, jz, r, allow)) spot = [jx, jz];
+      }
+    }
+    if (!spot) return false;
+    const ob = col.hw != null
+      ? { x: spot[0], z: spot[1], r, hw, hd, h: GY + sz[1], box: true }
+      : { x: spot[0], z: spot[1], r, h: GY + sz[1] };
+    obstacles.push(ob);
+    (kitSpots[name] = kitSpots[name] || []).push({ x: spot[0], z: spot[1], yaw, ob, hp });
+    return true;
+  }
+  const WALKWAY = ['sidewalk', 'plaza', 'promenade'];
+  // lamps stand on the sidewalk corners, arms over the kerb — never the road
+  for (const cx of CENTERS) for (const cz of CENTERS) {
+    if (blockType(cx, cz) === 'basin') continue;
+    const e = BLOCK / 2 - WALK / 2;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const x = cx + sx * e, z = cz + sz * e;
+      if (kitJob('lamp_single', x, z, Math.atan2(-sz, -sx), WALKWAY, 30)) lampSpots.push([x, z, 5.55]);
+    }
+  }
+  for (let s = -60; s <= 60; s += 20) {
+    for (const [x, z, yaw] of [[s, -74.5, Math.PI / 2], [s, 74.5, -Math.PI / 2], [-74.5, s, Math.PI], [74.5, s, 0]]) {
+      if (kitJob('lamp_single', x, z, yaw, ['promenade'], 30)) lampSpots.push([x, z, 5.55]);
+    }
+  }
+  for (const a of [-30, 0, 30]) for (const b of [-30, 0, 30]) {
+    if (inBasin(a, b)) continue;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      kitJob('traffic_light', a + sx * (HALF + 1.3), b + sz * (HALF + 1.3), Math.atan2(-sz, -sx), ['sidewalk'], 26);
+    }
+  }
+  for (const cx of CENTERS) for (const cz of CENTERS) {
+    if (blockType(cx, cz) === 'basin') continue;
+    const e = BLOCK / 2 - WALK / 2;
+    const along = rng() < 0.5, t1 = rand(-4, 4);
+    if (along) {
+      kitJob('bench', cx + t1, cz + e, 0, WALKWAY, 25);
+      kitJob('trashcan', cx + t1 + 2.2, cz + e, 0, WALKWAY, 18);
+      kitJob('hydrant', cx - e, cz + t1, 0, ['sidewalk'], 22);
+    } else {
+      kitJob('bench', cx + e, cz + t1, Math.PI / 2, WALKWAY, 25);
+      kitJob('trashcan', cx + e, cz + t1 + 2.2, Math.PI / 2, WALKWAY, 18);
+      kitJob('hydrant', cx + t1, cz - e, 0, ['sidewalk'], 22);
+    }
+    if (rng() < 0.4) kitJob('mailbox', cx - e, cz - t1, 0, ['sidewalk'], 20);
+    if (rng() < 0.3) kitJob('bike_rack', cx + rand(-5, 5), cz - e, 0, WALKWAY, 24);
+    if (rng() < 0.22) kitJob('utility_box', cx - e, cz + rand(-5, 5), Math.PI / 2, ['sidewalk'], 26);
+    if (rng() < 0.18) kitJob('ev_charger', cx + e, cz + rand(-5, 5), Math.PI / 2, ['sidewalk'], 22);
+    if (rng() < 0.16) kitJob('recycling', cx + rand(-5, 5), cz + e, 0, ['sidewalk'], 20);
+    if (rng() < 0.12) kitJob('drink_fountain', cx + rand(-5, 5), cz - e, 0, WALKWAY, 20);
+    if (blockType(cx, cz) === 'mid' && rng() < 0.6) kitJob('dumpster', cx + rand(-4, 4), cz + e, 0, ['sidewalk'], 34);
+  }
+  kitJob('bus_stop', -45 - 7.9, -18, Math.PI / 2, ['sidewalk'], 40);
+  kitJob('bus_stop', 45 + 7.9, 18, -Math.PI / 2, ['sidewalk'], 40);
+  kitJob('newsstand', 15 - 7.6, -15 + 4.5, 0, ['plaza', 'sidewalk'], 45);
+  kitJob('subway', 45 + 5, 15 - 5.5, 0, ['park'], 60);
+  // roadworks on the ring: barriers and cones, legally on the asphalt
+  for (let i = 0; i < 5; i++) kitJob('jersey', -50 + i * 2.4, -69, 0, ['road'], 30);
+  for (let i = 0; i < 6; i++) kitJob('cone', -52 + i * 1.8, -66.6, 0, ['road'], 8);
+
+  // ── trees: lawn and verge only, plus saplings in plaza planters ────────────
+  const planterSpots = [];
+  for (const [cx, cz] of PARKS) {
+    for (let i = 0; i < 11; i++) {
+      const a = rng() * Math.PI * 2, r = 2.4 + rng() * 6.2;
+      const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+      if (!placeOK(x, z, 0.6, GREEN)) continue;
+      const ob = { x, z, r: 0.3, h: GY + 3.0 };
+      obstacles.push(ob);
+      treeSpots.push([x, z, 0.78 + rng() * 0.3, rng(), ob]);
+    }
+    for (let b = 0; b < 4; b++) kitJob('bench', cx + rand(-6, 6), cz + rand(-6, 6), rng() * Math.PI * 2, ['park'], 25);
+  }
+  for (let i = 0; i < 110; i++) {
+    const side = (rng() * 4) | 0, t = rand(-74, 74), d = rand(WALK_O + 0.6, WALL - 1.0);
+    const x = side === 0 ? t : side === 1 ? t : side === 2 ? -d : d;
+    const z = side === 0 ? -d : side === 1 ? d : t;
+    if (!placeOK(x, z, 0.6, GREEN)) continue;
+    const ob = { x, z, r: 0.3, h: GY + 3.0 };
+    obstacles.push(ob);
+    treeSpots.push([x, z, 0.72 + rng() * 0.34, rng(), ob]);
+  }
+  for (const cx of CENTERS) for (const cz of CENTERS) {
+    if (blockType(cx, cz) !== 'plaza') continue;
+    const b1 = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.7, 0.9, 28), stoneMat);
+    b1.position.set(cx, GY + 0.45, cz); b1.castShadow = castShadows; b1.receiveShadow = true;
+    const wat = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 3.0, 0.16, 28), waterMat);
+    wat.position.set(cx, GY + 0.86, cz);
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.66, 2.0, 14), stoneMat);
+    col.position.set(cx, GY + 1.9, cz); col.castShadow = castShadows;
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 0.95, 0.3, 18), stoneMat);
+    bowl.position.set(cx, GY + 3.0, cz); bowl.castShadow = castShadows;
+    grp.add(b1, wat, col, bowl);
+    obstacles.push({ x: cx, z: cz, r: 3.7, h: GY + 0.95 });
+    for (let k = 0; k < 4; k++) {
+      const a = k * Math.PI / 2 + Math.PI / 4, r = 6.4;
+      const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+      if (!placeOK(x, z, 1.15, ['plaza', 'sidewalk'])) continue;
+      planterSpots.push([x, z]);
+      saplingSpots.push([x, z, 0.5 + rng() * 0.12, rng(), null]);
+      obstacles.push({ x, z, r: 1.15, hw: 1.1, hd: 1.1, h: GY + 0.52, box: true });
+    }
+  }
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + 0.3;
+    const x = LAKE.x + Math.cos(a) * (LAKE.rx + 3.6), z = LAKE.z + Math.sin(a) * (LAKE.rz + 3.6);
+    if (!placeOK(x, z, 1.15, ['promenade'])) continue;
+    planterSpots.push([x, z]);
+    saplingSpots.push([x, z, 0.46 + rng() * 0.12, rng(), null]);
+    obstacles.push({ x, z, r: 1.15, hw: 1.1, hd: 1.1, h: GY + 0.52, box: true });
+  }
+  if (planterSpots.length) {
+    const pl = new THREE.InstancedMesh(new THREE.BoxGeometry(2.2, 0.5, 2.2), stoneMat, planterSpots.length);
+    const cp = new THREE.InstancedMesh(new THREE.BoxGeometry(1.95, 0.1, 1.95), grassMat, planterSpots.length);
+    planterSpots.forEach((s, i) => {
+      _q.identity();
+      _m4.compose(_p.set(s[0], GY + 0.25, s[1]), _q, _one); pl.setMatrixAt(i, _m4);
+      _m4.compose(_p.set(s[0], GY + 0.52, s[1]), _q, _one); cp.setMatrixAt(i, _m4);
+    });
+    pl.instanceMatrix.needsUpdate = true; cp.instanceMatrix.needsUpdate = true;
+    pl.castShadow = propShadows; pl.receiveShadow = true;
+    grp.add(pl, cp);
+  }
+
+  // ── parked cars: marked bays against the kerb, clear of every crossing ─────
+  for (const a of LINES) {
+    for (let s = -RING_I + 6; s <= RING_I - 6; s += 6.4) {
+      if (LINES.some((l) => Math.abs(s - l) < HALF + 4.6)) continue;
+      if (rng() < 0.45) continue;
+      const side = rng() < 0.5 ? -1 : 1;
+      const bay = a + side * (HALF - 1.1);
+      if (placeOK(bay, s, 1.0, ['road'])) carSpots.push([bay, s, 0]);
+      if (placeOK(s, bay, 1.0, ['road'])) carSpots.push([s, bay, 1]);
+    }
+  }
+
+  // ── instantiate the kit props ──────────────────────────────────────────────
+  const grounded = (g, h) => { g.translate(0, h / 2, 0); return g; };
+  const FALLBACK = {
+    lamp_single: [grounded(new THREE.CylinderGeometry(0.09, 0.13, 5.9, 6), 5.9), new THREE.MeshStandardMaterial({ color: 0x4c4f55, roughness: 0.6, metalness: 0.5 })],
+    bench: [grounded(new THREE.BoxGeometry(1.62, 0.9, 0.6), 0.9), new THREE.MeshStandardMaterial({ color: 0x6a4e34, roughness: 0.9 })],
+    trashcan: [grounded(new THREE.CylinderGeometry(0.24, 0.2, 1.0, 8), 1.0), new THREE.MeshStandardMaterial({ color: 0x3c4a3e, roughness: 0.8, metalness: 0.2 })],
+    hydrant: [grounded(new THREE.CylinderGeometry(0.14, 0.18, 0.78, 8), 0.78), new THREE.MeshStandardMaterial({ color: 0xb3342c, roughness: 0.6, metalness: 0.3 })],
+    traffic_light: [grounded(new THREE.BoxGeometry(0.3, 3.3, 0.3), 3.3), new THREE.MeshStandardMaterial({ color: 0x2f3338, roughness: 0.7 })],
+    car: [grounded(new THREE.BoxGeometry(1.81, 1.3, 4.55), 1.3), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.55 })],
+  };
+  const KIND = { trashcan: 'bin', lamp_single: 'lamp', lamp_double: 'lamp', lamp_classic: 'lamp' };
+  for (const name in kitSpots) {
+    const list = kitSpots[name];
+    const fb = FALLBACK[name] || [grounded(new THREE.BoxGeometry(0.6, 1, 0.6), 1), new THREE.MeshStandardMaterial({ color: 0x8a8a8a, roughness: 0.85 })];
+    const h = CityKit.prop(name, list.length, fb[0], fb[1]);
+    if (!h.ims.length) continue;
+    list.forEach((s, i) => {
+      _e.set(0, s.yaw, 0); _q.setFromEuler(_e);
+      _m4.compose(_p.set(s.x, GY, s.z), _q, _one);
+      h.set(i, _m4);
+      PropDamage.register(KIND[name] || name, s.x, s.z, s.ob,
+        h.parts(i, [s.x, GY, s.z], [1, 1, 1], s.yaw), { yaw: s.yaw, color: 0x6a6a6a, hp: s.hp });
+    });
+    h.flush();
+    h.shadow(propShadows, name === 'bus_stop' || name === 'newsstand' || name === 'subway');
+    grp.add(h.grp);
+  }
+
+  // ── trees: real bark + leaf clusters from the kit, two size classes ────────
+  function plantTrees(spots, barkName, leafName, baseY, fbH) {
+    if (!spots.length) return;
+    const bark = CityKit.prop(barkName, spots.length,
+      grounded(new THREE.CylinderGeometry(0.16, 0.24, fbH * 0.4, 6), fbH * 0.4),
+      new THREE.MeshStandardMaterial({ color: 0x6e4f34, roughness: 0.95 }));
+    const leaf = CityKit.prop(leafName, spots.length,
+      grounded(new THREE.IcosahedronGeometry(fbH * 0.3, 0), fbH * 0.8),
+      new THREE.MeshStandardMaterial({ color: 0x4d7a3a, roughness: 0.9 }));
+    const greens = [0x4d7a3a, 0x5c8a40, 0x3f6d33, 0x6b9448, 0x55803d];
+    spots.forEach((s, i) => {
+      const sc = s[2], yaw = s[3] * Math.PI * 2;
+      _e.set(0, yaw, 0); _q.setFromEuler(_e);
+      _m4.compose(_p.set(s[0], baseY, s[1]), _q, _s.set(sc, sc, sc));
+      bark.set(i, _m4); leaf.set(i, _m4);
+      const col = new THREE.Color(greens[(s[3] * greens.length) | 0]);
+      leaf.color(i, col);
+      PropDamage.register('tree', s[0], s[1], s[4] || null,
+        bark.parts(i, [s[0], baseY, s[1]], [sc, sc, sc], yaw)
+          .concat(leaf.parts(i, [s[0], baseY, s[1]], [sc, sc, sc], yaw, col.getHex())),
+        { yaw, color: 0x6e4f34, hp: 45 });
+    });
+    bark.flush(); leaf.flush();
+    bark.shadow(propShadows, false); leaf.shadow(propShadows, false);
+    grp.add(bark.grp, leaf.grp);
+  }
+  plantTrees(treeSpots, 'tree_bark', 'tree_leaves', GY, 8);
+  plantTrees(saplingSpots, 'tree_sm_bark', 'tree_sm_leaves', GY + 0.5, 4.6);
+
+  // ── parked cars from the kit ───────────────────────────────────────────────
+  if (carSpots.length) {
+    const cars = CityKit.prop('car', carSpots.length, FALLBACK.car[0], FALLBACK.car[1]);
+    const palette = [0xb4443c, 0x3c6fb4, 0xd8d8da, 0x2e3236, 0xd9a531, 0x5a705a, 0x8a4f9e];
+    carSpots.forEach((s, i) => {
+      const yaw = s[2] === 0 ? 0 : Math.PI / 2;      // the kit car's length runs along Z
+      _e.set(0, yaw, 0); _q.setFromEuler(_e);
+      _m4.compose(_p.set(s[0], 0.03, s[1]), _q, _one);
+      cars.set(i, _m4);
+      const col = palette[(rng() * palette.length) | 0];
+      cars.color(i, new THREE.Color(col));
+      const ob = s[2] === 0
+        ? { x: s[0], z: s[1], r: 2.45, hw: 0.91, hd: 2.28, h: 1.33, box: true }
+        : { x: s[0], z: s[1], r: 2.45, hw: 2.28, hd: 0.91, h: 1.33, box: true };
+      obstacles.push(ob);
+      PropDamage.register('car', s[0], s[1], ob, cars.parts(i, [s[0], 0.03, s[1]], [1, 1, 1], yaw, col),
+        { yaw, color: col, hp: 60 });
+    });
+    cars.flush();
+    cars.shadow(propShadows, false);
+    grp.add(cars.grp);
+  }
+
+  // ── THE SEAWALL: the border you can see is the border you hit ──────────────
   {
-    if (mhSpots.length) {
-      const mhMat = new THREE.MeshStandardMaterial({ color: 0x1f2125, roughness: 0.55, metalness: 0.35 });
-      const mh = new THREE.InstancedMesh(new THREE.CircleGeometry(0.55, 12), mhMat, mhSpots.length);
-      mhSpots.forEach((s, i) => {
-        _q.identity();
-        _m4.compose(new THREE.Vector3(s[0], 0.02, s[1]), _q, _one);
-        mh.setMatrixAt(i, _m4);
-      });
-      mh.instanceMatrix.needsUpdate = true;
-      grp.add(mh);
+    const wallGeos = [], railGeos = [];
+    const T = WALL_T, WH = 1.05;
+    for (const [x0, x1, z0, z1] of [
+      [-HX, HX, -WALL - T / 2, -WALL + T / 2], [-HX, HX, WALL - T / 2, WALL + T / 2],
+      [-WALL - T / 2, -WALL + T / 2, -HX, HX], [WALL - T / 2, WALL + T / 2, -HX, HX],
+    ]) {
+      const w = x1 - x0, d = z1 - z0;
+      addBox(wallGeos, (x0 + x1) / 2, WH / 2, (z0 + z1) / 2, w, WH, d);
+      addBox(railGeos, (x0 + x1) / 2, WH + 0.42, (z0 + z1) / 2, w, 0.09, d);
+      solidBox((x0 + x1) / 2, (z0 + z1) / 2, w, d, WH + 0.5);
     }
-    if (tankSpots.length) {
-      const tankMat = new THREE.MeshStandardMaterial({ color: 0x77503c, roughness: 0.75, metalness: 0.25 });
-      const tanks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.85, 0.85, 1.5, 10), tankMat, tankSpots.length);
-      tankSpots.forEach((s, i) => {
-        _q.identity();
-        _m4.compose(new THREE.Vector3(s[0], s[1], s[2]), _q, _one);
-        tanks.setMatrixAt(i, _m4);
-      });
-      tanks.instanceMatrix.needsUpdate = true;
-      tanks.castShadow = propShadows;
-      grp.add(tanks);
+    const wm = new THREE.Mesh(cityMerge(wallGeos), stoneMat);
+    wm.castShadow = castShadows; wm.receiveShadow = true;
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x3a3f45, roughness: 0.5, metalness: 0.6 });
+    grp.add(wm, new THREE.Mesh(cityMerge(railGeos), railMat));
+    const bal = [];
+    for (let s = -HX + 1; s <= HX - 1; s += 1.6) bal.push([s, -WALL], [s, WALL], [-WALL, s], [WALL, s]);
+    const bm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, 0.45, 0.06), railMat, bal.length);
+    bal.forEach((s, i) => { _q.identity(); _m4.compose(_p.set(s[0], WH + 0.2, s[1]), _q, _one); bm.setMatrixAt(i, _m4); });
+    bm.instanceMatrix.needsUpdate = true;
+    grp.add(bm);
+  }
+
+  // ── THE FAR SKYLINE — scenery only, no colliders, one draw call ────────────
+  if (detail) {
+    const far = [];
+    const r2 = cityRng(778811);
+    for (let i = 0; i < 230; i++) {
+      const a = r2() * Math.PI * 2, d = 122 + r2() * 260;
+      const x = Math.cos(a) * d, z = Math.sin(a) * d;
+      if (Math.abs(x) < HX + 20 && Math.abs(z) < HZ + 20) continue;
+      const w = 9 + r2() * 22, dp = 9 + r2() * 22, h = 14 + r2() * r2() * 105;
+      // same 24 m window tile as the live glass towers, so the distant city
+      // keeps a believable storey height instead of one stretched texture
+      const g = cityScaleBoxUV(new THREE.BoxGeometry(w, h, dp), w, h, dp, 24);
+      g.translate(x, h / 2 - 0.2, z);
+      far.push(g);
     }
-    if (benchSpots.length) {
-      const benchMat = new THREE.MeshStandardMaterial({ color: 0x6a4e34, roughness: 0.9 });
-      const benches = CityKit.inst('bench', new THREE.BoxGeometry(1.7, 0.42, 0.5), benchMat, benchSpots.length);
-      benchSpots.forEach((s, i) => {
-        _e.set(0, s[2], 0); _q.setFromEuler(_e);
-        _m4.compose(new THREE.Vector3(s[0], 0.32, s[1]), _q, _one);
-        benches.setMatrixAt(i, _m4);
-        const ob = { x: s[0], z: s[1], r: 0.9, hw: 0.85, hd: 0.3, h: 0.5, box: true };
-        obstacles.push(ob);
-        PropDamage.register('bench', s[0], s[1], ob, [
-          { im: benches, i, pos: [s[0], 0.32, s[1]], scl: [1, 1, 1], yaw: s[2] },
-        ], { yaw: s[2], color: 0x6a4e34, hp: 25 });
-      });
-      benches.instanceMatrix.needsUpdate = true;
-      benches.castShadow = propShadows;
-      grp.add(benches);
-    }
-    if (binSpots.length) {
-      const binMat = new THREE.MeshStandardMaterial({ color: 0x3c4a3e, roughness: 0.8, metalness: 0.2 });
-      const bins = CityKit.inst('bin', new THREE.CylinderGeometry(0.3, 0.26, 0.85, 8), binMat, binSpots.length);
-      binSpots.forEach((s, i) => {
-        _q.identity();
-        _m4.compose(new THREE.Vector3(s[0], 0.43, s[1]), _q, _one);
-        bins.setMatrixAt(i, _m4);
-        const ob = { x: s[0], z: s[1], r: 0.3, h: 0.85 };
-        obstacles.push(ob);
-        PropDamage.register('bin', s[0], s[1], ob, [
-          { im: bins, i, pos: [s[0], 0.43, s[1]], scl: [1, 1, 1], yaw: 0 },
-        ], { color: 0x3c4a3e, hp: 18 });
-      });
-      bins.instanceMatrix.needsUpdate = true;
-      bins.castShadow = propShadows;
-      grp.add(bins);
-    }
-    if (hydSpots.length) {
-      const hydMat = new THREE.MeshStandardMaterial({ color: 0xb3342c, roughness: 0.6, metalness: 0.3 });
-      const hyds = CityKit.inst('hydrant', new THREE.CylinderGeometry(0.14, 0.18, 0.6, 8), hydMat, hydSpots.length);
-      hydSpots.forEach((s, i) => {
-        _q.identity();
-        _m4.compose(new THREE.Vector3(s[0], 0.3, s[1]), _q, _one);
-        hyds.setMatrixAt(i, _m4);
-        const ob = { x: s[0], z: s[1], r: 0.2, h: 0.6 };
-        obstacles.push(ob);
-        PropDamage.register('hydrant', s[0], s[1], ob, [
-          { im: hyds, i, pos: [s[0], 0.3, s[1]], scl: [1, 1, 1], yaw: 0 },
-        ], { color: 0xb3342c, hp: 22 });
-      });
-      hyds.instanceMatrix.needsUpdate = true;
-      grp.add(hyds);
-    }
-    // v6.0 plaza planters: a low stone box with a grass cap under each plaza tree
-    if (planterSpots.length) {
-      const planters = new THREE.InstancedMesh(new THREE.BoxGeometry(2.2, 0.5, 2.2), stoneMat, planterSpots.length);
-      const caps2 = new THREE.InstancedMesh(new THREE.BoxGeometry(1.95, 0.1, 1.95), grassMat, planterSpots.length);
-      planterSpots.forEach((s, i) => {
-        _q.identity();
-        _m4.compose(new THREE.Vector3(s[0], 0.25, s[1]), _q, _one);
-        planters.setMatrixAt(i, _m4);
-        _m4.compose(new THREE.Vector3(s[0], 0.52, s[1]), _q, _one);
-        caps2.setMatrixAt(i, _m4);
-      });
-      planters.instanceMatrix.needsUpdate = true; caps2.instanceMatrix.needsUpdate = true;
-      planters.castShadow = propShadows; planters.receiveShadow = true;
-      grp.add(planters, caps2);
+    if (far.length) {
+      const fm = new THREE.Mesh(cityMerge(far), new THREE.MeshStandardMaterial({
+        map: facades[4], color: 0x6e7889, roughness: 0.88, metalness: 0.08 }));
+      grp.add(fm);
     }
   }
 
-  // ── spawn points: every crossing + street midpoints, collider-checked ──────
+  LampGlow.build(lampSpots, grp);
+
+  // ── spawn points: crossings, street midpoints, park and promenade ──────────
   {
     const push = (x, z) => {
-      if (Math.hypot(x, z) > radius - 5) return;
-      if (inLake(x, z)) return;                                        // v6.0: nobody spawns in open water
+      if (Math.abs(x) > WALL - 3 || Math.abs(z) > WALL - 3) return;
+      const c = groundClassAt(x, z);
+      if (c === 'water' || c === 'void') return;
       if (spawns.some((s) => Math.hypot(s.x - x, s.z - z) < 5)) return;
-      if (obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 1.1)) return;
+      for (const o of obstacles) {
+        if (o.box) { if (Math.abs(x - o.x) < o.hw + 1.0 && Math.abs(z - o.z) < o.hd + 1.0) return; }
+        else if (Math.hypot(x - o.x, z - o.z) < o.r + 1.0) return;
+      }
       spawns.push({ x, z });
     };
     for (const a of LINES) for (const b of LINES) push(a, b);
@@ -10716,26 +11011,32 @@ function buildCityIntoScene(radius) {
       const m = (LINES[i] + LINES[i + 1]) / 2;
       push(m, a); push(a, m);
     }
-    for (const p of parks) push(p[0] + 6.5, p[1]);
+    for (const [cx, cz] of PARKS) { push(cx + 5, cz); push(cx - 5, cz - 4); }
+    for (let s = -60; s <= 60; s += 30) { push(s, -75); push(s, 75); push(-75, s); push(75, s); }
+    push(-30, 8); push(-52, 30); push(-8, 30);
   }
 
   let drawCalls = 0;
   grp.traverse((o) => { if (o.isMesh || o.isInstancedMesh) drawCalls++; });
   G.scene.add(grp);
   G.cityMap = grp;
+  G.cityGrid = { lines: LINES, half: HALF, R: RING_I, ring: (RING_I + RING_O) / 2 };
   if (W) {
     W.cityObstacles = obstacles; W.citySpawns = spawns;
-    W.cityGrid = { lines: LINES, half: HALF, R: radius };   // v5.0
-    W.lake = LAKE;                                          // v6.0: swim physics + traffic read this
-    // CITY GROUND COLORS for earth moves: the asphalt + sidewalk canvases the
-    // floor actually draws, plus the street grid to tell the two apart
-    W.cityGround = { asphalt: asphaltTex.image, asphaltRep: 26, paver: paverTex.image, paverRep: 5,
-      grass: grassMat.map.image, grassRep: 3, parks, lake: LAKE,
-      slabHalf: (23 - ROAD_W) / 2, R: radius + 0.5 };
+    W.cityGrid = G.cityGrid;
+    // Containment sits on the parapet's INNER face. Using HX (80) would let the
+    // body centre reach 79.7 — already inside the wall — and the shallowest-axis
+    // push would then eject the player OUTWARD past the edge instead of stopping
+    // them against it.
+    W.cityBounds = { hx: WALL_IN, hz: WALL_IN };
+    W.lake = LAKE;
+    W.cityGround = { asphalt: asphaltTex.image, asphaltRep: 1, paver: paverTex.image, paverRep: 1,
+      grass: grassTex.image, grassRep: 1, parks: PARKS, lake: LAKE,
+      pitch: PITCH, slabHalf: BLOCK / 2, R: HX };
   }
-  console.log('[city] Modern City built in code in ' + Math.round(performance.now() - t0) + ' ms — ' +
-    bodies.length + ' buildings · ' + obstacles.length + ' colliders · ' + spawns.length + ' spawn points · ' +
-    drawCalls + ' draw calls');
+  console.log('[city] Meridian Bay built in ' + Math.round(performance.now() - t0) + ' ms — ' +
+    obstacles.length + ' colliders · ' + spawns.length + ' spawns · ' + drawCalls + ' draw calls · ' +
+    (CityKit.ready ? 'kit' : 'primitives'));
 }
 
 // pick a RANDOM spawn point across the city (open-world respawn) — away from
@@ -10769,9 +11070,10 @@ function applyCityArena(radius) {
   const W = G.world;
   if (!W) return;
   buildCityIntoScene(radius);
-  if (!W._arenaSaved) W._arenaSaved = { wallR: W.wallR, obstacles: W.obstacles, braziers: W.braziers, floorR: W.floorR, arenaR: CFG.ARENA_R };
+  if (!W._arenaSaved) W._arenaSaved = { wallR: W.wallR, obstacles: W.obstacles, braziers: W.braziers, floorR: W.floorR, arenaR: CFG.ARENA_R, bounds: W.bounds || null };
   W.wallR = radius;                        // movement / projectile bounds = city edge
   CFG.ARENA_R = radius;                    // every ability clamp + AI bound follows
+  W.bounds = W.cityBounds || null;         // square footprint — the border sits AT the map edge
   W.obstacles = W.cityObstacles || [];     // buildings, fountain, cars and trees are solid
   W.braziers = [];
   if (W.grp) W.grp.visible = false;        // hide the colosseum visuals
@@ -10786,7 +11088,7 @@ function restoreArena() {
   }
   if (W.grp) W.grp.visible = true;
   G.cityMapLive = false;
-  W.cityObstacles = null; W.citySpawns = null; W.lake = null;
+  W.cityObstacles = null; W.citySpawns = null; W.lake = null; W.cityBounds = null; W.bounds = null;
   if (typeof PropDamage !== 'undefined') PropDamage.reset();
   if (typeof WaterFX !== 'undefined') WaterFX.reset();
   if (typeof LampGlow !== 'undefined') LampGlow.dispose();
@@ -10808,7 +11110,7 @@ async function loadCityMapForPublic() {
   UI.setLoading(0.4, 'Raising the Modern City skyline…');
   await frame();                            // one frame so the loading text paints
   await CityKit.load();                     // Blender prop kit (falls back to primitives)
-  buildCityIntoScene(120);   // v5.0: the city is TWICE the geographical area (85 → 120)
+  buildCityIntoScene(CITY_HALF);
   UI.setLoading(1, 'The Modern City is ready');
   UI.hideScreens();
   return true;
@@ -12941,7 +13243,7 @@ class Entity {
     this.cds.whip = CFG.WW_CD;
     const target = new THREE.Vector3(victim.pos.x, Math.max(0.3, victim.pos.y + 1.0), victim.pos.z);
     const ar = Math.hypot(target.x, target.z);
-    if (ar > CFG.ARENA_R - 1.2) { const f = (CFG.ARENA_R - 1.2) / ar; target.x *= f; target.z *= f; }
+    if (outsideBounds(target.x, target.z, 1.2)) clampToBounds(target, 1.2);
     VFX.spawnWaterWhip(this.id, this.team, target);
     // the snap sweep runs on the CASTER's client when the ribbon lands
     this._whipPending = { x: target.x, y: target.y, z: target.z, t: CFG.WW_GATHER_T + CFG.WW_FALL_T };
@@ -14383,11 +14685,7 @@ class Entity {
     // invisible wall in the sky is gone (fly over anything), the push starts
     // exactly AT the building face (no more phantom circle around a block),
     // and anything at/below the feet is walked or landed on, not pushed
-    const r = Math.hypot(this.pos.x, this.pos.z);
-    if (r > CFG.ARENA_R) {
-      const f = CFG.ARENA_R / r;
-      this.pos.x *= f; this.pos.z *= f;
-    }
+    clampToBounds(this.pos);
     for (const o of G.world.obstacles) {
       const top = o.h || 3;
       if (this.pos.y >= top - 0.55) continue;              // at/above the top → over it or standing on it
@@ -14416,19 +14714,19 @@ class Entity {
       }
       if (o.box) {
         const dx = this.pos.x - o.x, dz = this.pos.z - o.z;
-        // v5.2: the push margin is the body capsule (0.32) — bodies stop AT the
-        // visible face instead of floating 0.13 m short of every wall
-        const px = Math.abs(dx) - (o.hw + 0.32), pz = Math.abs(dz) - (o.hd + 0.32);
+        // Margin is the measured body capsule, so the body's SURFACE reaches the
+        // visible face — no phantom stand-off gap in front of the wall.
+        const px = Math.abs(dx) - (o.hw + CFG.BODY_R), pz = Math.abs(dz) - (o.hd + CFG.BODY_R);
         if (px < 0 && pz < 0) {
           // inside the expanded box — push out along the shallowest axis
-          if (px > pz) this.pos.x = o.x + (dx >= 0 ? 1 : -1) * (o.hw + 0.32);
-          else this.pos.z = o.z + (dz >= 0 ? 1 : -1) * (o.hd + 0.32);
+          if (px > pz) this.pos.x = o.x + (dx >= 0 ? 1 : -1) * (o.hw + CFG.BODY_R);
+          else this.pos.z = o.z + (dz >= 0 ? 1 : -1) * (o.hd + CFG.BODY_R);
         }
       } else {
         const dx = this.pos.x - o.x, dz = this.pos.z - o.z;
         const d = Math.hypot(dx, dz);
-        if (d < o.r + 0.32 && d > 0.001) {
-          const push = (o.r + 0.32 - d) / d;
+        if (d < o.r + CFG.BODY_R && d > 0.001) {
+          const push = (o.r + CFG.BODY_R - d) / d;
           this.pos.x += dx * push; this.pos.z += dz * push;
         }
       }
@@ -14452,11 +14750,10 @@ class Entity {
           if (myShare > 0) { this.pos.x += dx0 * push * myShare; this.pos.z += dz0 * push * myShare; }
         }
       }
-      // v5.0 MUTUAL BLOCKING: character physics layers are solid to each other.
-      // A continuous proximity check applies a soft, PROPORTIONAL separation
-      // force past the contact radius — bodies can brush but never overlap,
-      // never grind through each other, never get stuck inside one another.
-      const RAD = 0.62;
+      // Bodies are solid to each other, but ONLY on contact. Separation resolves
+      // real overlap at the measured capsule radius; there is deliberately no
+      // force outside it, so nothing shoves you before you actually touch.
+      const RAD = CFG.BODY_R;
       const dyc = Math.abs(this.pos.y - e.pos.y);
       if (dyc < 1.7) {
         const dx = this.pos.x - e.pos.x, dz = this.pos.z - e.pos.z;
@@ -14470,10 +14767,6 @@ class Entity {
           // bleed off the closing velocity so the pair settles instead of vibrating
           const closing = (this.vel.x - e.vel.x) * nx + (this.vel.z - e.vel.z) * nz;
           if (closing < 0) { this.vel.x -= nx * closing * 0.55; this.vel.z -= nz * closing * 0.55; }
-        } else if (d < minD + 0.55 && d > 0.0001) {
-          const nx = dx / d, nz = dz / d;
-          const f = (minD + 0.55 - d) * 0.9 * dt;        // soft approach force just outside contact
-          this.vel.x += nx * f; this.vel.z += nz * f;
         }
       }
     }
@@ -16820,7 +17113,7 @@ const UI = {
     $('btn-chars').onclick = () => { SFX.uiClick(); this.openCharMgr(); };
     $('btn-howto').onclick = () => { SFX.uiClick(); this.showScreen('howto'); };
     $('btn-howto-close').onclick = () => { SFX.uiClick(); this.showScreen('menu'); };
-    $('btn-settings').onclick = () => { SFX.uiClick(); this._settingsFrom = 'menu'; this.showScreen('settings'); try { Cloud.refreshUI(); } catch (e) {} };
+    $('btn-settings').onclick = () => { SFX.uiClick(); this._settingsFrom = 'menu'; this.showScreen('settings'); renderAssetCredits(); try { Cloud.refreshUI(); } catch (e) {} };
     $('btn-settings-close').onclick = () => { SFX.uiClick(); this.showScreen(this._settingsFrom === 'pause' ? 'pause' : 'menu'); };
     $('btn-mp-back').onclick = () => { SFX.uiClick(); this.showScreen('menu'); };
     $('btn-elem-back').onclick = () => { SFX.uiClick(); if (G.mode === 'menu') this.showScreen('menu'); else if (Net.room) this.showScreen('lobby'); };
@@ -16890,7 +17183,7 @@ const UI = {
 
     // pause
     $('btn-resume').onclick = () => { SFX.uiClick(); Game.togglePause(false); };
-    $('btn-pause-settings').onclick = () => { SFX.uiClick(); this._settingsFrom = 'pause'; this.showScreen('settings'); try { Cloud.refreshUI(); } catch (e) {} };
+    $('btn-pause-settings').onclick = () => { SFX.uiClick(); this._settingsFrom = 'pause'; this.showScreen('settings'); renderAssetCredits(); try { Cloud.refreshUI(); } catch (e) {} };
     $('btn-leave').onclick = () => { SFX.uiClick(); Game.leaveMatch(); };
     $('btn-rematch').onclick = () => { SFX.uiClick(); Game.rematchVote(); };
     $('btn-end-menu').onclick = () => { SFX.uiClick(); Game.leaveMatch(); };
@@ -17941,7 +18234,7 @@ const Game = {
       // loads. Backing out leaves the room and returns to the menu instead.
       const cityOk = await loadCityMapForPublic();
       if (!cityOk) { this.leaveNet(); UI.showScreen('menu'); return; }
-      applyCityArena(85);
+      applyCityArena(CITY_HALF);
     } else if (G.cityMapLive) restoreArena();
     if (L.solo) {
       // the element screen is shown AFTER startSoloBot built the roster — rebuild
@@ -18637,7 +18930,7 @@ const Game = {
         const target = _v2.copy(G.camera.position).addScaledVector(dir, CFG.BUB_DIST);
         target.y = clamp(target.y, 0.7, CFG.BUB_LIFT_MAX + 1.4);
         const ar = Math.hypot(target.x, target.z);
-        if (ar > CFG.ARENA_R - 1) { const f = (CFG.ARENA_R - 1) / ar; target.x *= f; target.z *= f; }
+        if (outsideBounds(target.x, target.z, 1)) clampToBounds(target, 1);
         tx = target.x; ty = target.y; tz = target.z;
       } else {
         tx = a.pos.x + Math.sin(a.yaw) * 2.6; ty = 1.6; tz = a.pos.z + Math.cos(a.yaw) * 2.6;
@@ -18733,7 +19026,7 @@ const Game = {
           rand(0.3, 0.55), rand(0.14, 0.28), { alpha: 0.5, color: [0.82, 0.93, 1] });
         VFX.shard({ x: tr.x, y: 0.4, z: tr.z }, { x: rand(-1.5, 1.5), y: rand(1, 3), z: rand(-1.5, 1.5) }, rand(0.3, 0.5), rand(0.05, 0.12), { grav: 6 });
       }
-      let boom = tr.traveled >= CFG.STRAIL_RANGE || tr.ttl <= 0 || Math.hypot(tr.x, tr.z) > CFG.ARENA_R - 1.2;
+      let boom = tr.traveled >= CFG.STRAIL_RANGE || tr.ttl <= 0 || outsideBounds(tr.x, tr.z, 1.2);
       if (!boom && !tr.visualOnly) {
         for (const e of G.entities) {
           if (e === tr.owner || !e.alive || e.state === 'ko') continue;
@@ -18742,10 +19035,14 @@ const Game = {
         }
       }
       if (!boom) {
-        // an OBJECT (building, car, tree, fountain) also bursts it
+        // an OBJECT (building, car, tree, fountain) also bursts it — boxes test
+        // as boxes, so a trail no longer bursts on the phantom corner circle
         for (const o of G.world.obstacles) {
           const qx = tr.x - o.x, qz = tr.z - o.z;
-          if (qx * qx + qz * qz < (o.r + 0.4) * (o.r + 0.4)) { boom = true; break; }
+          const hit = o.box
+            ? (Math.abs(qx) < o.hw + 0.4 && Math.abs(qz) < o.hd + 0.4)
+            : (qx * qx + qz * qz < (o.r + 0.4) * (o.r + 0.4));
+          if (hit) { boom = true; break; }
         }
       }
       if (boom) {
@@ -18800,7 +19097,7 @@ const Game = {
       // CONTACT: always explodes on whatever it touches — a bender (radius 1),
       // an arena wall, or the end of its line
       let boom = tr.traveled >= CFG.FT_RANGE || tr.ttl <= 0
-        || Math.hypot(tr.x, tr.z) > CFG.ARENA_R - 1.2;
+        || outsideBounds(tr.x, tr.z, 1.2);
       if (!boom && !tr.visualOnly) {
         for (const e of G.entities) {
           if (e === tr.owner || !e.alive || e.state === 'ko') continue;
@@ -20425,17 +20722,22 @@ const MaterialFX = {
 
 // ── CITY TRAFFIC: cars actually drive the grid, brake for benders, shove ──
 const CityTraffic = {
-  cars: [], _booted: false,
+  cars: [], _booted: false, _kit: null,
   palette: [0xb4443c, 0x3c6fb4, 0xd8d8da, 0x2e3236, 0xd9a531, 0x5a705a, 0x8a4f9e],
+  _m4: new THREE.Matrix4(), _q: new THREE.Quaternion(), _e: new THREE.Euler(),
+  _p: new THREE.Vector3(), _one: new THREE.Vector3(1, 1, 1),
   boot() {
     if (!G.cityMapLive || !G.cityGrid || this.cars.length) return;
     const grid = G.cityGrid;
     const lanes = [];
+    // the lane runs INSIDE the carriageway. The outer 1.1 m of each half is a
+    // parking bay, so traffic keeps clear of both the kerb and the parked cars.
+    const LANE = Math.max(1.6, Math.min(2.4, grid.half - 3.4));
     for (const a of grid.lines) {
-      lanes.push({ axis: 0, fixed: a - grid.half - 2.0, dir: 1, from: -grid.R + 2, to: grid.R - 2 });
-      lanes.push({ axis: 0, fixed: a + grid.half + 2.0, dir: -1, from: -grid.R + 2, to: grid.R - 2 });
-      lanes.push({ axis: 1, fixed: a - grid.half - 2.0, dir: -1, from: -grid.R + 2, to: grid.R - 2 });
-      lanes.push({ axis: 1, fixed: a + grid.half + 2.0, dir: 1, from: -grid.R + 2, to: grid.R - 2 });
+      lanes.push({ axis: 0, fixed: a - LANE, dir: 1, from: -grid.R + 2, to: grid.R - 2 });
+      lanes.push({ axis: 0, fixed: a + LANE, dir: -1, from: -grid.R + 2, to: grid.R - 2 });
+      lanes.push({ axis: 1, fixed: a - LANE, dir: -1, from: -grid.R + 2, to: grid.R - 2 });
+      lanes.push({ axis: 1, fixed: a + LANE, dir: 1, from: -grid.R + 2, to: grid.R - 2 });
     }
     // v6.0: traffic never drives through the lake — each lane keeps only its
     // longest dry segment (cars loop inside it, stop-and-go still works)
@@ -20454,26 +20756,43 @@ const CityTraffic = {
         else ln.from = Math.min(ln.to - 6, hi);
       }
     }
-    this._geoB = this._geoB || new THREE.BoxGeometry(4.1, 1.05, 1.85);
-    this._geoC = this._geoC || new THREE.BoxGeometry(2.15, 0.78, 1.62);
-    this._matC = this._matC || new THREE.MeshStandardMaterial({ color: 0x1d2733, roughness: 0.15, metalness: 0.4 });
-    const n = G.isMobile ? 7 : 14;
-    for (let i = 0; i < n; i++) {
-      const ln = lanes[(Math.random() * lanes.length) | 0];
-      const grp = new THREE.Group();
-      const bm = new THREE.MeshStandardMaterial({ color: this.palette[(Math.random() * this.palette.length) | 0], roughness: 0.35, metalness: 0.55 });
-      const body = new THREE.Mesh(this._geoB, bm);
-      const cab = new THREE.Mesh(this._geoC, this._matC);
-      cab.position.set(ln.axis === 0 ? 0 : -0.35, 0.62, ln.axis === 0 ? -0.35 : 0);
-      grp.add(body, cab);
-      const t = ln.from + Math.random() * (ln.to - ln.from);
-      const x = ln.axis === 0 ? ln.fixed : t, z = ln.axis === 0 ? t : ln.fixed;
-      grp.position.set(x, 0.72, z);
-      grp.rotation.y = ln.axis === 0 ? Math.PI / 2 : 0;   // the body's length follows the lane
-      G.scene.add(grp);
-      this.cars.push({ grp, ln, t, base: rand(6, 9.5), speed: 7 });
+    // the harbour replaces four blocks outright — those avenues stop at the
+    // water rather than driving across the promenade
+    for (const ln of lanes) {
+      if (ln.axis === 0 && ln.fixed > -60 && ln.fixed < 0) ln.to = Math.min(ln.to, -0.5);
+      if (ln.axis === 1 && ln.fixed > 0 && ln.fixed < 60) ln.from = Math.max(ln.from, 0.5);
     }
+    const usable = lanes.filter((ln) => ln.to - ln.from > 8);
+    if (!usable.length) return;
+    const n = G.isMobile ? 7 : 14;
+    const fb = new THREE.BoxGeometry(1.81, 1.3, 4.55); fb.translate(0, 0.65, 0);
+    const kit = CityKit.prop('car', n, fb,
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.55 }));
+    kit.shadow(!G.settings || G.settings.quality !== 'low', false);
+    G.scene.add(kit.grp);
+    this._kit = kit;
+    for (let i = 0; i < n; i++) {
+      const ln = usable[(Math.random() * usable.length) | 0];
+      const t = ln.from + Math.random() * (ln.to - ln.from);
+      kit.color(i, new THREE.Color(this.palette[(Math.random() * this.palette.length) | 0]));
+      this.cars.push({ i, ln, t, base: rand(6, 9.5), speed: 7 });
+    }
+    this._place();
     this._booted = true;
+  },
+  _place() {
+    const kit = this._kit;
+    if (!kit) return;
+    for (const c of this.cars) {
+      const ln = c.ln;
+      const x = ln.axis === 0 ? ln.fixed : c.t, z = ln.axis === 0 ? c.t : ln.fixed;
+      // the kit car's length runs along +Z, so axis 0 (travel along Z) needs no yaw
+      const yaw = ln.axis === 0 ? (ln.dir > 0 ? 0 : Math.PI) : (ln.dir > 0 ? Math.PI / 2 : -Math.PI / 2);
+      this._e.set(0, yaw, 0); this._q.setFromEuler(this._e);
+      this._m4.compose(this._p.set(x, 0.03, z), this._q, this._one);
+      kit.set(c.i, this._m4);
+    }
+    kit.flush();
   },
   update(dt) {
     if (!G.cityMapLive) { this.shutdown(); return; }
@@ -20496,9 +20815,9 @@ const CityTraffic = {
       if (c.t > ln.to) c.t = ln.from + 1;
       if (c.t < ln.from) c.t = ln.to - 1;
       const x = ln.axis === 0 ? ln.fixed : c.t, z = ln.axis === 0 ? c.t : ln.fixed;
-      c.grp.position.set(x, 0.72, z);
-      // soft body resolve: the car's footprint pushes a body out (nobody clips through traffic)
-      const hw = ln.axis === 1 ? 2.35 : 1.3, hd = ln.axis === 1 ? 1.3 : 2.35;
+      // soft body resolve: the car's REAL footprint pushes a body out — no
+      // invisible margin, so you are shoved only when you actually touch it
+      const hw = ln.axis === 1 ? 2.28 : 0.91, hd = ln.axis === 1 ? 0.91 : 2.28;
       for (const e of G.entities) {
         if (!e || !e.alive || e.pos.y > 1.4) continue;
         const dx = e.pos.x - x, dz = e.pos.z - z;
@@ -20509,12 +20828,13 @@ const CityTraffic = {
         }
       }
     }
+    this._place();
   },
   shutdown() {
-    for (const c of this.cars) {
-      G.scene.remove(c.grp);
-      const body = c.grp.children[0];
-      if (body && body.material) body.material.dispose();
+    if (this._kit) {
+      G.scene.remove(this._kit.grp);
+      for (const im of this._kit.ims) im.dispose();   // instance buffers only; the kit keeps its geometry
+      this._kit = null;
     }
     this.cars = [];
     this._booted = false;
@@ -20750,7 +21070,7 @@ const LampGlow = {
     const tex = new THREE.CanvasTexture(cv);
     const geo = new THREE.BufferGeometry();
     const arr = new Float32Array(spots.length * 3);
-    spots.forEach((s, i) => { arr[i * 3] = s[0]; arr[i * 3 + 1] = 4.72; arr[i * 3 + 2] = s[1]; });
+    spots.forEach((s, i) => { arr[i * 3] = s[0]; arr[i * 3 + 1] = s[2] != null ? s[2] : 4.72; arr[i * 3 + 2] = s[1]; });
     geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
     const mat = new THREE.PointsMaterial({ size: 2.6, map: tex, transparent: true, depthWrite: false,
       blending: THREE.AdditiveBlending, color: 0xffe6b0, sizeAttenuation: true });
@@ -21250,7 +21570,7 @@ const Cloud = {
     // v5.2: the old menu LANGUAGE button (+ its screen) is gone — the Settings
     // language grid (set-lang-grid) is the one and only language picker now
     // the menu account chip opens SETTINGS — the profile lives there
-    on('menu-account-chip', () => { try { SFX.uiClick(); } catch (e) {} Cloud.refreshUI(); if (typeof UI !== 'undefined') { UI._settingsFrom = 'menu'; UI.showScreen('settings'); } });
+    on('menu-account-chip', () => { try { SFX.uiClick(); } catch (e) {} Cloud.refreshUI(); if (typeof UI !== 'undefined') { UI._settingsFrom = 'menu'; UI.showScreen('settings'); renderAssetCredits(); } });
     on('btn-auth-login', () => Cloud.auth('login'));
     on('btn-auth-signup', () => Cloud.auth('signup'));
     on('btn-auth-logout', () => Cloud.signOut());
@@ -21272,10 +21592,35 @@ const Cloud = {
   I18N.boot();
 })();
 
+// CC-BY attribution for the map kit. Only sources actually baked into a part are
+// listed, so the panel credits what the player is looking at.
+function renderAssetCredits() {
+  const host = document.getElementById('set-credits');
+  if (!host) return;
+  const draw = () => {
+    const src = CityKit.credits, parts = CityKit.bounds;
+    if (!src) { host.innerHTML = '<div class="credit-row cr-by">Procedural fallback geometry — no third-party assets in use.</div>'; return; }
+    const used = {};
+    for (const k in parts) { const s = parts[k] && parts[k].source; if (s) used[s] = 1; }
+    const rows = Object.keys(src).filter((u) => used[u]).map((u) => {
+      const s = src[u];
+      const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      const url = /^https:\/\/sketchfab\.com\//.test(s.modelUrl || '') ? s.modelUrl : '';
+      const aurl = /^https:\/\/sketchfab\.com\//.test(s.authorUrl || '') ? s.authorUrl : '';
+      const title = url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(s.name) + '</a>' : '<b>' + esc(s.name) + '</b>';
+      const by = aurl ? '<a href="' + esc(aurl) + '" target="_blank" rel="noopener noreferrer">' + esc(s.author) + '</a>' : esc(s.author);
+      return '<div class="credit-row">' + title + '<br><span class="cr-by">by ' + by + '</span> · <span class="cr-lic">' + esc(s.license) + '</span></div>';
+    });
+    host.innerHTML = rows.join('') || '<div class="credit-row cr-by">No third-party assets in use.</div>';
+  };
+  if (CityKit.ready) draw();
+  else { host.innerHTML = '<div class="credit-row cr-by">Loading asset list…</div>'; CityKit.load().then(draw, draw); }
+}
+
 // go
 addEventListener('DOMContentLoaded', () => Game.boot());
 // debug handle (also useful from devtools console)
-window.ELEM = { G, Game, VFX, Net, UI, CFG, CamCtl, Input, Bot, DIFF, RTCSession, CombinedSession, LocalSession, OnlineSession, retargetGameClipsToAvatar, createAvatarCharacterModel, loadAvatarGLTF, ElemPreview, Voice, SFX, CityKit, TimeOfDay, Ambience, PropDamage, WaterFX, Lake, Fracture, BuildingDamage, LampGlow, GameFeel, SecondaryMotion, Trails, Impact, Electric };
+window.ELEM = { G, Game, VFX, Net, UI, CFG, CamCtl, Input, Bot, DIFF, RTCSession, CombinedSession, LocalSession, OnlineSession, retargetGameClipsToAvatar, createAvatarCharacterModel, loadAvatarGLTF, ElemPreview, Voice, SFX, CityKit, TimeOfDay, Ambience, PropDamage, WaterFX, Lake, Fracture, BuildingDamage, LampGlow, GameFeel, SecondaryMotion, Trails, Impact, Electric, CityTraffic, CITY_HALF, buildCityIntoScene, applyCityArena, restoreArena, loadCityMapForPublic, groundColorAt, cityRoadPaintAt };
 
 
 </script>
