@@ -1475,7 +1475,7 @@ const Perf = {
   frame(dt) {
     if (!G.renderer) return;
     this._acc += dt; this._n++; this._cool -= dt;
-    if (this._acc >= 0.75) { this._fps = this._n / this._acc; this._acc = 0; this._n = 0; if (this._cool <= 0) this._tune(); }
+    if (this._acc >= 0.6) { this._fps = this._n / this._acc; this._acc = 0; this._n = 0; if (this._cool <= 0) this._tune(); }
   },
   _tune() {
     const q = G.settings.quality;
@@ -1483,14 +1483,16 @@ const Perf = {
     const dpr = window.devicePixelRatio || 1;
     const base = (q === 'med') ? Math.min(dpr, 1.35) : Math.min(dpr, G.isMobile ? 1.5 : 1.75);
     let s = this._scale;
-    if ((this._fps || 60) < 42) s = Math.max(0.66, s - 0.17);
-    else if ((this._fps || 60) > 57 && s < 1) s = Math.min(1, s + 0.08);
+    const fps = this._fps || 60;
+    if (fps < 30) s = Math.max(0.55, s - 0.25);          // struggling: shed resolution fast
+    else if (fps < 45) s = Math.max(0.6, s - 0.15);
+    else if (fps > 58 && s < 1) s = Math.min(1, s + 0.06);
     if (s !== this._scale) {
       this._scale = s;
       G.renderer.setPixelRatio(base * s);
       G.renderer.setSize(innerWidth, innerHeight);
       if (G.composer) { G.composer.setPixelRatio && G.composer.setPixelRatio(base * s); G.composer.setSize(innerWidth, innerHeight); }
-      this._cool = 1.6;
+      this._cool = 1.2;
     }
   },
 };
@@ -1625,6 +1627,9 @@ const Electric = {
     line.geometry.attributes.position.needsUpdate = true;
   },
   makeBolt(a, b, amp, segs) {
+    // accept plain {x,y,z} points as well as Vector3 (callers pass both)
+    if (!a.isVector3) a = new THREE.Vector3(a.x, a.y, a.z);
+    if (!b.isVector3) b = new THREE.Vector3(b.x, b.y, b.z);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((segs + 1) * 3), 3));
     const mat = new THREE.LineBasicMaterial({ color: 0xffe25e, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -1863,51 +1868,10 @@ const SecondaryMotion = {
     const near = local || (G.me && e.pos.distanceTo(G.me.pos) < 26);
     if (!near) return;
     if (this.rigs.length >= this.MAX) return;
-    const tint = e._tint || 0xd8c9b8;
-    const hairCol = new THREE.Color(tint).multiplyScalar(0.32).getHex();
-    const capeCol = new THREE.Color(ELEM_FX_COLOR[e.elem] != null ? ELEM_FX_COLOR[e.elem] : tint).multiplyScalar(0.5).getHex();
+    // Avaturn models are authoritative — NO procedural hair tufts or cape cloth
+    // are added on top of them (they read as foreign horns/sheets on the baked
+    // avatar). Only the subtle velocity lean + idle breathing below remain.
     const rig = { e, local, strands: [], cape: null, leanX: 0, leanZ: 0, breath: 0 };
-    // ── hair: a few tapered verlet strands hanging off the back of the head ──
-    if (bones.head) {
-      const nStrand = local ? 3 : 2, segs = 6, rest = 0.085;
-      for (let s = 0; s < nStrand; s++) {
-        const pts = [];
-        for (let i = 0; i < segs; i++) pts.push({ x: 0, y: 0, z: 0, px: 0, py: 0, pz: 0, pin: i === 0 });
-        const geo = new THREE.BufferGeometry();
-        const pos = new THREE.BufferAttribute(new Float32Array(segs * 2 * 3), 3);
-        geo.setAttribute('position', pos);
-        const idx = [];
-        for (let i = 0; i < segs - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-        geo.setIndex(idx);
-        const mat = new THREE.MeshStandardMaterial({ color: hairCol, roughness: 0.85, metalness: 0.05, side: THREE.DoubleSide });
-        const mesh = new THREE.Mesh(geo, mat);
-        mesh.frustumCulled = false; mesh.castShadow = local;
-        G.scene.add(mesh);
-        rig.strands.push({ pts, rest, segs, geo, pos, mesh, off: (s - (nStrand - 1) / 2) * 0.07, width: local ? 0.055 : 0.045 });
-      }
-    }
-    // ── cloth: a small shoulder-anchored cape grid ──
-    if (bones.chest) {
-      const cols = local ? 5 : 4, rows = local ? 7 : 5;
-      const restX = 0.11, restY = 0.13;
-      const pts = [];
-      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++)
-        pts.push({ x: 0, y: 0, z: 0, px: 0, py: 0, pz: 0, pin: r === 0, c, r });
-      const geo = new THREE.BufferGeometry();
-      const pos = new THREE.BufferAttribute(new Float32Array(cols * rows * 3), 3);
-      geo.setAttribute('position', pos);
-      const idx = [];
-      for (let r = 0; r < rows - 1; r++) for (let c = 0; c < cols - 1; c++) {
-        const a = r * cols + c, b = a + 1, d = a + cols, e2 = d + 1;
-        idx.push(a, d, b, b, d, e2);
-      }
-      geo.setIndex(idx);
-      const mat = new THREE.MeshStandardMaterial({ color: capeCol, roughness: 0.78, metalness: 0.08, side: THREE.DoubleSide });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.frustumCulled = false; mesh.castShadow = local;
-      G.scene.add(mesh);
-      rig.cape = { pts, cols, rows, restX, restY, geo, pos, mesh, init: false };
-    }
     e._smRig = rig;
     this.rigs.push(rig);
   },
@@ -1955,8 +1919,8 @@ const SecondaryMotion = {
       const bx = -fx, bz = -fz;                             // back
       const vx = e.vel ? e.vel.x : 0, vz = e.vel ? e.vel.z : 0, vy = e.vel ? e.vel.y : 0;
       const damp = 0.985;
-      // ── hair strands ──
-      if (bones.head) {
+      // ── hair strands (none on Avaturn avatars — kept for future custom rigs) ──
+      if (bones.head && rig.strands.length) {
         bones.head.getWorldPosition(_smV);
         const hx = _smV.x + bx * 0.1, hy = _smV.y + 0.02, hz = _smV.z + bz * 0.1;
         for (const s of rig.strands) {
@@ -5222,7 +5186,7 @@ function makeIceMat() {
 
 const VFX = {
   firePool: null, smokePool: null, fireTex: null, smokeTex: null,
-  projectiles: [], rocks: [], risers: [], earthWalls: [], armShields: [], debris: [], flashes: [], decals: [], dmgNums: [], plates: [],
+  projectiles: [], rocks: [], risers: [], earthWalls: [], armShields: [], debris: [], flashes: [], decals: [], dmgNums: [], plates: [], wallScars: [],
   tornadoes: [], whips: [], spikeFormations: [],
   // AIR WARP — air abilities are pure warped space: every active effect pushes a
   // field (type, world position, world radius, strength, phase) into warpFrame
@@ -5530,6 +5494,19 @@ const VFX = {
       _sv.x = Math.cos(a) * sp; _sv.y = up; _sv.z = Math.sin(a) * sp;
       this.droplet(_sp, _sv, rand(0.5, 0.95), rand(0.1, 0.26) * Math.min(1.5, power));
     }
+    // a spreading water shockwave ring + a crown of mist thrown upward
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.5, 40),
+      new THREE.MeshBasicMaterial({ color: 0x5fc8ff, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(p.x, Math.max(0.1, p.y - 0.2), p.z);
+    G.scene.add(ring);
+    this._novaRings.push({ ring, t: 0, R: 1.8 + 1.4 * power, tint: 0x5fc8ff });
+    for (let i = 0; i < Math.floor((G.isMobile ? 4 : 7) * power); i++) {
+      const a = rand(TAU);
+      _sp.x = p.x + Math.cos(a) * 0.2; _sp.y = y + 0.1; _sp.z = p.z + Math.sin(a) * 0.2;
+      _sv.x = Math.cos(a) * rand(0.5, 1.6); _sv.y = rand(2.5, 5) * power; _sv.z = Math.sin(a) * rand(0.5, 1.6);
+      this.foam(_sp, _sv, rand(0.5, 0.9), rand(0.3, 0.6) * power, { alpha: 0.4 });
+    }
     this.flash(p, 15 * power, 0.22, 0x4fb6ff);
     this.groundMark(p, 'water', 0.8 + 0.5 * power);
     GameFeel.pulse('water', 0.16 * power);
@@ -5608,6 +5585,20 @@ const VFX = {
       _sp.x = p.x; _sp.y = p.y; _sp.z = p.z;
       _sv.x = Math.cos(a) * Math.cos(el) * sp; _sv.y = Math.sin(el) * sp; _sv.z = Math.sin(a) * Math.cos(el) * sp;
       this.fire(_sp, _sv, rand(0.2, 0.42), 0.16, { grow: 0.4, turb: 0.5, buoy: -1.2, color: [1, 0.85, 0.45] });
+    }
+    // expanding fire shockwave + a spray of glowing embers arcing outward
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.5, 40),
+      new THREE.MeshBasicMaterial({ color: 0xff8a3a, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(p.x, Math.max(0.1, p.y - 0.3), p.z);
+    G.scene.add(ring);
+    this._novaRings.push({ ring, t: 0, R: 2.2 + 1.6 * power, tint: 0xff8a3a });
+    const ne = Math.floor((G.isMobile ? 8 : 16) * power);
+    for (let i = 0; i < ne; i++) {
+      const a = rand(TAU), sp = rand(3, 9) * power;
+      _sp.x = p.x; _sp.y = p.y + rand(0, 0.4); _sp.z = p.z;
+      _sv.x = Math.cos(a) * sp; _sv.y = rand(2, 6); _sv.z = Math.sin(a) * sp;
+      this.spark(_sp, _sv, rand(0.5, 1.0), rand(0.07, 0.16), { color: [1, 0.6, 0.2], grav: 6, alpha: 0.95 });
     }
     this.flash(p, 26 * power, 0.28, 0xff7a2a);
     this.scorch(p, 0.9 + 0.5 * power);
@@ -5805,18 +5796,32 @@ const VFX = {
           this.dust(_sp, _sv, rand(0.35, 0.6), rand(0.3, 0.55), { alpha: 0.28 });
         }
       } else {
-      // trail (scratch objects — no per-frame allocation)
-      const tn = fb.streak ? (G.isMobile ? 3 : 6) : (G.isMobile ? 2 : 4);
+      // FIRE trail: a molten body shedding flame, white-hot core flickers,
+      // glowing embers that tear off and fall with gravity, and lingering smoke.
+      const tn = fb.streak ? (G.isMobile ? 3 : 6) : (G.isMobile ? 3 : 5);
       for (let k = 0; k < tn; k++) {
-        const j = fb.streak ? 0.06 : 0.1;
+        const j = fb.streak ? 0.06 : 0.12;
         _sp.x = fb.pos.x + rand(-j, j); _sp.y = fb.pos.y + rand(-j, j); _sp.z = fb.pos.z + rand(-j, j);
-        _sv.x = -fb.dir.x * rand(1, 3) + rand(-0.6, 0.6); _sv.y = rand(0.2, 1.4); _sv.z = -fb.dir.z * rand(1, 3) + rand(-0.6, 0.6);
-        this.fire(_sp, _sv, rand(0.22, 0.5), rand(0.42, 0.75), { turb: 1.6 });
+        _sv.x = -fb.dir.x * rand(1, 3) + rand(-0.6, 0.6); _sv.y = rand(0.2, 1.6); _sv.z = -fb.dir.z * rand(1, 3) + rand(-0.6, 0.6);
+        this.fire(_sp, _sv, rand(0.24, 0.55), rand(0.45, 0.8), { turb: 1.8, buoy: 2.4 });
       }
-      if (Math.random() < 0.4) {
-        _sp.x = fb.pos.x; _sp.y = fb.pos.y + 0.1; _sp.z = fb.pos.z;
-        _sv.x = rand(-0.4, 0.4); _sv.y = rand(0.5, 1); _sv.z = rand(-0.4, 0.4);
-        this.smoke(_sp, _sv, 0.7, 0.35, { alpha: 0.14 });
+      // white-hot core flicker right at the heart of the ball
+      if (Math.random() < 0.7) {
+        _sp.x = fb.pos.x; _sp.y = fb.pos.y; _sp.z = fb.pos.z;
+        _sv.x = rand(-0.3, 0.3); _sv.y = rand(0.3, 0.9); _sv.z = rand(-0.3, 0.3);
+        this.fire(_sp, _sv, rand(0.12, 0.24), rand(0.3, 0.5), { turb: 1.2, buoy: 1.5, color: [1, 0.96, 0.82] });
+      }
+      // glowing embers flung off the back, arcing down under gravity
+      const en = G.isMobile ? 1 : 2;
+      for (let k = 0; k < en; k++) {
+        _sp.x = fb.pos.x + rand(-0.12, 0.12); _sp.y = fb.pos.y + rand(-0.12, 0.12); _sp.z = fb.pos.z + rand(-0.12, 0.12);
+        _sv.x = -fb.dir.x * rand(1.5, 4) + rand(-1.2, 1.2); _sv.y = rand(0.5, 2.4); _sv.z = -fb.dir.z * rand(1.5, 4) + rand(-1.2, 1.2);
+        this.spark(_sp, _sv, rand(0.4, 0.85), rand(0.06, 0.14), { color: [1, 0.55, 0.16], grav: 4.5, alpha: 0.95 });
+      }
+      if (Math.random() < 0.55) {
+        _sp.x = fb.pos.x - fb.dir.x * 0.3; _sp.y = fb.pos.y + 0.15; _sp.z = fb.pos.z - fb.dir.z * 0.3;
+        _sv.x = -fb.dir.x * 0.6 + rand(-0.4, 0.4); _sv.y = rand(0.6, 1.3); _sv.z = -fb.dir.z * 0.6 + rand(-0.4, 0.4);
+        this.smoke(_sp, _sv, rand(0.8, 1.3), rand(0.4, 0.6), { alpha: 0.18, color: [0.32, 0.28, 0.26] });
       }
       }
       // swept hit detection along the moved segment
@@ -5892,6 +5897,19 @@ const VFX = {
     // readability, never a screen warp (lens refraction removed from air entirely)
     AIRFX.mistLayer(p.x, Math.max(0.9, p.y), p.z, 1.6 + 1.2 * Math.min(1.4, power), false);
     AIRFX.downwashRing(p.x, p.z, 2.2 * power, 1);
+    // a crisp compressed-air shockwave + a spiral of motes so the burst reads
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.46, 40),
+      new THREE.MeshBasicMaterial({ color: 0xd6f0ff, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(p.x, Math.max(0.12, p.y - 0.2), p.z);
+    G.scene.add(ring);
+    this._novaRings.push({ ring, t: 0, R: 2.4 + 1.6 * power, tint: 0xd6f0ff });
+    for (let i = 0; i < Math.floor((G.isMobile ? 8 : 14) * power); i++) {
+      const a = (i / 14) * TAU, sp = rand(2, 5) * power;
+      _sp.x = p.x + Math.cos(a) * 0.4; _sp.y = Math.max(0.3, p.y) + rand(0, 0.6); _sp.z = p.z + Math.sin(a) * 0.4;
+      _sv.x = Math.cos(a + 1.2) * sp; _sv.y = rand(1, 3); _sv.z = Math.sin(a + 1.2) * sp;
+      this.mote(_sp, _sv, rand(0.4, 0.8), rand(0.2, 0.4), { alpha: 0.5 });
+    }
     for (let i = 0; i < Math.floor(3 * power); i++) {
       const a = rand(TAU), sp = rand(1.6, 4.2) * power;
       _sv.x = Math.cos(a) * sp; _sv.y = rand(1, 3); _sv.z = Math.sin(a) * sp;
@@ -6732,6 +6750,8 @@ const VFX = {
   // element, impact sparks with VARYING SIZES, an easeOutCubic fade, a real
   // impact frame (hit-stop + flash ring) and a building-fracture shrapnel hook.
   lightningStrike(origin, target) {
+    if (!origin.isVector3) origin = new THREE.Vector3(origin.x, origin.y, origin.z);
+    if (!target.isVector3) target = new THREE.Vector3(target.x, target.y, target.z);
     const dur = 0.3;
     const main = Electric.makeBolt(origin, target, 0.5, 18);
     const forks = [];
@@ -6783,11 +6803,10 @@ const VFX = {
       const f = Math.max(0, b.life / b.ttl);
       const eo = 1 - Math.pow(1 - f, 3);            // easeOutCubic — the flash dies smooth, no jitter
       for (const line of b.lines) line.material.opacity = eo;
-      b.ring.material.opacity = eo * 0.9;
-      b.ring.scale.setScalar(1 + (1 - f) * 5.5);
+      if (b.ring) { b.ring.material.opacity = eo * 0.9; b.ring.scale.setScalar(1 + (1 - f) * 5.5); }
       if (b.life <= 0) {
         for (const line of b.lines) { G.scene.remove(line); line.geometry.dispose(); line.material.dispose(); }
-        G.scene.remove(b.ring); b.ring.geometry.dispose(); b.ring.material.dispose();
+        if (b.ring) { G.scene.remove(b.ring); b.ring.geometry.dispose(); b.ring.material.dispose(); }
         this.bolts.splice(i, 1);
       }
     }
@@ -7741,12 +7760,33 @@ const VFX = {
       chunks.push({ mesh, delay, t: 0, done: false, baseS, baseY, clod: true });
     }
     G.scene.add(grp);
-    // torn ground: dirt decal + a few clods kicked up as the earth opens
+    // TORN EARTH: the wall is ripped OUT of the ground — a dark excavated trench
+    // opens under it with a raised lip of dirt, and heavy clods tumble free.
     this.scorch({ x: wx, y: 0.04, z: wz }, CFG.EW_W * 0.42);
-    this.spawnDebris({ x: wx, y: 0.2, z: wz }, { n: 6, size: 0.15, color: col.getHex(), power: 3.2 });
+    const pit = new THREE.Mesh(
+      new THREE.BoxGeometry(CFG.EW_W * 0.96, 0.34, CFG.EW_T * 1.5),
+      new THREE.MeshStandardMaterial({ color: new THREE.Color(col).multiplyScalar(0.32), roughness: 1, flatShading: true }));
+    pit.position.set(wx, -0.16, wz);
+    pit.rotation.y = yaw;
+    pit.receiveShadow = true;
+    G.scene.add(pit);
+    const lip = new THREE.Mesh(
+      new THREE.BoxGeometry(CFG.EW_W * 1.08, 0.16, CFG.EW_T * 2.1),
+      new THREE.MeshStandardMaterial({ color: new THREE.Color(col).multiplyScalar(0.6), roughness: 1, flatShading: true }));
+    lip.position.set(wx, 0.05, wz);
+    lip.rotation.y = yaw;
+    lip.receiveShadow = true; lip.castShadow = true;
+    G.scene.add(lip);
+    this.wallScars.push({ pit, lip, t: 0, life: CFG.EW_TIME + 2.6 });
+    this.spawnDebris({ x: wx, y: 0.2, z: wz }, { n: 12, size: 0.2, color: col.getHex(), power: 4.2 });
+    for (let i = 0; i < 5; i++) {                    // heavy clods torn from the trench
+      _sp.x = wx + rand(-CFG.EW_W / 2, CFG.EW_W / 2); _sp.y = 0.1; _sp.z = wz + rand(-0.4, 0.4);
+      _sv.x = rand(-2.5, 2.5); _sv.y = rand(2.5, 5.5); _sv.z = rand(-2.5, 2.5);
+      this.spawnDebris({ x: _sp.x, y: _sp.y, z: _sp.z }, { n: 1, size: rand(0.18, 0.3), color: col.getHex(), power: 3, vel: new THREE.Vector3(_sv.x, _sv.y, _sv.z) });
+    }
     const wall = {
       id: uid(), owner: ownerId, ownerEnt: opts.ownerEnt || null, ownerTeam: opts.ownerTeam ?? -1,
-      grp, mat, tex, chunks, colLv: CFG.EW_COL,
+      grp, mat, tex, chunks, colLv: CFG.EW_COL, pos: grp.position,
       x: wx, z: wz, yaw, dir: dir.clone(),
       t: CFG.EW_TIME, state: 'stand', riseT: CFG.EW_RISE_T,
       speed: CFG.EW_SPEED, dmg: opts.dmg ?? CFG.EW_DMG, life: 2.4, kind: 'earthwall',
@@ -7772,7 +7812,9 @@ const VFX = {
   launchEarthWall(wall, speed) {
     if (!wall || wall.state !== 'stand') return;
     wall.state = 'fly';
-    this._wallDropObstacle(wall);   // v5.0: the collider flies WITH the wall
+    // SOLID EVEN WHEN SENT OFF: the box collider rides WITH the flying wall so
+    // it still blocks bodies and projectiles mid-flight (it is a moving slab of
+    // earth, not a ghost). It is repositioned every frame in updateEarthWalls.
     wall.speed = speed || CFG.EW_SPEED;
     SFX.whoosh(wall.grp.position, 1.8);
     addShake(0.22);
@@ -7841,6 +7883,27 @@ const VFX = {
           _sv.x = rand(-1.4, 1.4); _sv.y = rand(0.5, 1.7); _sv.z = rand(-1.4, 1.4);
           this.dust(_sp, _sv, rand(0.4, 0.75), rand(0.5, 0.95));
         }
+        // CRUMBLE ON PLAYER HIT: a standing wall is solid cover, but the moment
+        // an enemy body slams into its face it bursts apart into rubble and
+        // knocks them back (the caster's own team passes harmlessly).
+        if (!anyRising) {
+          const nx = w.dir.x, nz = w.dir.z, tx = Math.cos(w.yaw), tz = -Math.sin(w.yaw);
+          for (const e of G.entities) {
+            if (!e.alive || e.id === w.owner || (e.team >= 0 && e.team === w.ownerTeam)) continue;
+            const rx = e.pos.x - w.x, rz = e.pos.z - w.z;
+            const aN = rx * nx + rz * nz, aT = rx * tx + rz * tz;
+            if (Math.abs(aN) < CFG.EW_T / 2 + 0.6 && Math.abs(aT) < CFG.EW_W / 2 + 0.45 && e.pos.y < CFG.EW_H + 0.6) {
+              const src = w.ownerEnt || G.entities.find((x) => x.id === w.owner);
+              if (src) Game.dealDamage(src, e, w.dmg, 'earthwall', { x: w.x, y: 0.6, z: w.z });
+              e.vel.x += nx * 7; e.vel.z += nz * 7; e.vel.y = Math.max(e.vel.y, 3.2);
+              this._shatterWall(w);
+              this.earthWalls.splice(i, 1);
+              if (w.ownerEnt && w.ownerEnt._earthWall === w) w.ownerEnt._earthWall = null;
+              break;
+            }
+          }
+          if (!this.earthWalls.includes(w)) continue;
+        }
         w.t -= dt;
         if (w.t <= 0) {                              // crumbles where it stands
           this._shatterWall(w, true);
@@ -7855,6 +7918,7 @@ const VFX = {
       w.x += w.dir.x * w.speed * dt;
       w.z += w.dir.z * w.speed * dt;
       w.grp.position.set(w.x, 0, w.z);
+      if (w.obst) { w.obst.x = w.x; w.obst.z = w.z; }   // the solid slab travels with the wall
       if (Math.random() < 0.8) {
         _sp.x = w.x + rand(-CFG.EW_W / 2, CFG.EW_W / 2); _sp.y = 0.2; _sp.z = w.z + rand(-CFG.EW_W / 2, CFG.EW_W / 2);
         _sv.x = -w.dir.x * rand(1, 3); _sv.y = rand(0.5, 1.4); _sv.z = -w.dir.z * rand(1, 3);
@@ -8634,17 +8698,40 @@ const VFX = {
   },
   makeSpikeTrailHead(x, z) {
     const grp = new THREE.Group();
-    const mat = new THREE.MeshStandardMaterial({ color: 0xcfeef7, emissive: 0x9fdcff, emissiveIntensity: 0.25, roughness: 0.18, transparent: true, opacity: 0.92, flatShading: true });
-    if (typeof MaterialFX !== 'undefined') MaterialFX.register(mat, 'ice');   // v5.0
-    for (let i = 0; i < 5; i++) {
-      const s = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.55, 5), mat);
-      s.position.set(rand(-0.2, 0.2), 0.22, rand(-0.2, 0.2));
-      s.rotation.set(rand(-0.3, 0.3), rand(TAU), rand(-0.3, 0.3));
+    const mat = new THREE.MeshStandardMaterial({ color: 0xe4f6ff, emissive: 0x7fd4ff, emissiveIntensity: 0.85, roughness: 0.06, metalness: 0.15, transparent: true, opacity: 0.96, flatShading: true, envMapIntensity: 2.0 });
+    if (typeof MaterialFX !== 'undefined') MaterialFX.register(mat, 'ice');
+    // a leading crown of jagged crystals — one tall lance flanked by shards
+    const crown = [[0, 0, 0.95, 0.2], [0.22, 0.1, 0.6, 0.14], [-0.2, -0.08, 0.66, 0.15], [0.08, -0.22, 0.5, 0.12], [-0.12, 0.2, 0.55, 0.13]];
+    for (const [ox, oz, h, r] of crown) {
+      const s = new THREE.Mesh(new THREE.ConeGeometry(r, h, 5), mat);
+      s.position.set(ox, h / 2 + 0.04, oz);
+      s.rotation.set(rand(-0.22, 0.22), rand(TAU), rand(-0.22, 0.22));
+      s.castShadow = true;
       grp.add(s);
     }
+    const glow = new THREE.PointLight(0x9fe6ff, 10, 5, 2);
+    glow.position.set(0, 0.7, 0);
+    grp.add(glow);
     grp.position.set(x, 0.05, z);
     G.scene.add(grp);
     return grp;
+  },
+  // a single fading crystal cluster laid along the spike trail's path
+  layIceCrystal(x, z) {
+    const mat = new THREE.MeshStandardMaterial({ color: 0xd8f1ff, emissive: 0x86d8ff, emissiveIntensity: 0.55, roughness: 0.1, metalness: 0.1, transparent: true, opacity: 0.92, flatShading: true });
+    const grp = new THREE.Group();
+    const n = 2 + ((Math.random() * 2) | 0);
+    for (let i = 0; i < n; i++) {
+      const h = rand(0.3, 0.72);
+      const s = new THREE.Mesh(new THREE.ConeGeometry(rand(0.07, 0.13), h, 5), mat);
+      s.position.set(rand(-0.22, 0.22), h / 2, rand(-0.22, 0.22));
+      s.rotation.set(rand(-0.3, 0.3), rand(TAU), rand(-0.3, 0.3));
+      grp.add(s);
+    }
+    grp.position.set(x, 0.02, z);
+    grp.scale.setScalar(0.02);
+    G.scene.add(grp);
+    this.iceTrailCrystals.push({ grp, mat, t: 0, life: 1.5 });
   },
   spikeBurst(x, z) {
     const mat = new THREE.MeshStandardMaterial({ color: 0xcfeef7, emissive: 0x9fdcff, emissiveIntensity: 0.34, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.95, flatShading: true, envMapIntensity: 1.6 });
@@ -8693,27 +8780,40 @@ const VFX = {
     }
   },
   dischargeBurst(pos, R, charge, hits = 0) {
-    // v5.0: a FIXED fan of purely visual bolts — CFG.DIS_VISUAL_BOLTS radiate
-    // outward on every release regardless of what the spatial query caught
-    // (the real strikes already ran to every caught bender)
-    const n = CFG.DIS_VISUAL_BOLTS;
+    // CINEMATIC RADIAL STORM: a dense fan of lightweight jagged arcs erupts in
+    // every direction (plus skyward forks) — pure spectacle, no per-bolt
+    // hit-stop/sound spam. The REAL damaging strikes already ran to every caught
+    // bender in releaseDischarge; one shared flash/pulse/shake sells the burst.
+    const chest = { x: pos.x, y: pos.y + 1.2, z: pos.z };
+    const n = Math.max(CFG.DIS_VISUAL_BOLTS, G.isMobile ? 12 : 18);
     for (let i = 0; i < n; i++) {
-      const a = (i / n) * TAU + rand(0.2);
-      const rr = R * (0.6 + 0.35 * charge);
-      this.lightningStrike({ x: pos.x, y: 1.1, z: pos.z }, { x: pos.x + Math.cos(a) * rr, y: rand(0.15, 1.0), z: pos.z + Math.sin(a) * rr });
+      const a = (i / n) * TAU + rand(-0.16, 0.16);
+      const rr = R * (0.7 + 0.4 * charge) * rand(0.8, 1.15);
+      const end = { x: pos.x + Math.cos(a) * rr, y: rand(0.1, 1.5), z: pos.z + Math.sin(a) * rr };
+      const line = Electric.makeBolt(chest, end, 0.42, 12);
+      this.bolts.push({ lines: [line], ring: null, life: 0.3, ttl: 0.3 });
+      if (i % 3 === 0) {                            // vertical forks licking the sky
+        const up = Electric.makeBolt(chest, { x: pos.x + rand(-1.6, 1.6), y: pos.y + rand(3, 5.5), z: pos.z + rand(-1.6, 1.6) }, 0.34, 9);
+        this.bolts.push({ lines: [up], ring: null, life: 0.26, ttl: 0.26 });
+      }
     }
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.6, 40),
-      new THREE.MeshBasicMaterial({ color: 0xffe25e, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.62, 48),
+      new THREE.MeshBasicMaterial({ color: 0xffe25e, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(pos.x, 0.12, pos.z);
     G.scene.add(ring);
-    this._novaRings.push({ ring, t: 0, R, tint: 0xffe25e });
-    for (let i = 0; i < 22; i++) {
+    this._novaRings.push({ ring, t: 0, R: R * 1.15, tint: 0xffe25e });
+    const sparkN = G.isMobile ? 16 : 30;
+    for (let i = 0; i < sparkN; i++) {
       const a = rand(TAU);
-      _sp.x = pos.x; _sp.y = rand(0.3, 2); _sp.z = pos.z;
-      _sv.x = Math.cos(a) * rand(4, 8); _sv.y = rand(0.6, 3); _sv.z = Math.sin(a) * rand(4, 8);
-      this.spark(_sp, _sv, rand(0.2, 0.45), rand(0.08, 0.18));
+      _sp.x = pos.x; _sp.y = rand(0.3, 2.2); _sp.z = pos.z;
+      _sv.x = Math.cos(a) * rand(4, 9); _sv.y = rand(0.6, 4); _sv.z = Math.sin(a) * rand(4, 9);
+      this.spark(_sp, _sv, rand(0.2, 0.5), rand(0.08, 0.2));
     }
+    this.flash(chest, 34, 0.32, 0xffe25e);
+    this.groundMark({ x: pos.x, y: 0, z: pos.z }, 'electric', R * 0.5);
+    GameFeel.pulse('electric', 0.55);
+    addShake(0.3);
   },
   // ---- Q FROST PROJECTILE: flight + the encasement rules ----
   spawnFrostProjectile(ownerId, origin, dir, opts = {}) {
@@ -8967,7 +9067,7 @@ const VFX = {
       }
     }
   },
-  _frostPatches: [], _spikeBursts: [], _novaRings: [], _vineWhips: [], _chatBubbles: [],
+  _frostPatches: [], _spikeBursts: [], _novaRings: [], _vineWhips: [], _chatBubbles: [], iceTrailCrystals: [],
   update(dt) {
     this.time += dt;
     this.waterMat.uniforms.uTime.value = this.time;
@@ -9017,6 +9117,41 @@ const VFX = {
     // decals fade
     for (const d of this.decals) {
       if (d.t > 0) { d.t -= dt; const pk = d.peak || 0.5; if (d.t < 2) d.mesh.material.opacity = Math.max(0, d.t / 2) * pk; if (d.t <= 0) d.mesh.visible = false; }
+    }
+    // torn-earth scars sink back into the ground and clear
+    for (let i = this.wallScars.length - 1; i >= 0; i--) {
+      const s = this.wallScars[i];
+      s.t += dt;
+      const left = s.life - s.t;
+      if (left < 1.2) {
+        const f = Math.max(0, left / 1.2);
+        s.pit.position.y = -0.16 - (1 - f) * 0.5;
+        s.lip.position.y = 0.05 - (1 - f) * 0.4;
+        s.lip.scale.y = Math.max(0.01, f);
+      }
+      if (left <= 0) {
+        G.scene.remove(s.pit); G.scene.remove(s.lip);
+        s.pit.geometry.dispose(); s.pit.material.dispose();
+        s.lip.geometry.dispose(); s.lip.material.dispose();
+        this.wallScars.splice(i, 1);
+      }
+    }
+    // ice spike trail crystals: sprout fast, hold, then melt away
+    for (let i = this.iceTrailCrystals.length - 1; i >= 0; i--) {
+      const c = this.iceTrailCrystals[i];
+      c.t += dt;
+      const grow = Math.min(1, c.t / 0.12);
+      const left = c.life - c.t;
+      const fade = left < 0.5 ? Math.max(0, left / 0.5) : 1;
+      c.grp.scale.setScalar(Math.max(0.02, grow * (0.4 + 0.6 * fade)));
+      c.mat.opacity = 0.92 * fade;
+      c.mat.emissiveIntensity = 0.55 * fade;
+      if (left <= 0) {
+        G.scene.remove(c.grp);
+        c.grp.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+        c.mat.dispose();
+        this.iceTrailCrystals.splice(i, 1);
+      }
     }
     // dmg numbers
     for (const d of this.dmgNums) {
@@ -11455,7 +11590,7 @@ const CamCtl = {
       const t = _v5.dot(dir);
       if (t < 0.5 || t > maxDist) continue;
       const off = _v5.addScaledVector(dir, -t).length();
-      if (off > 1.1) continue;
+      if (off > (G.touch ? 0.7 : 1.1)) continue;   // touch: tighter snap so a tap hits the EXACT pressed point
       if (t < bestT) { bestT = t; victim = e; }
     }
     if (victim) return out.set(victim.pos.x, victim.pos.y + 1.05, victim.pos.z);
@@ -14587,7 +14722,7 @@ const _up = new THREE.Vector3(0, 1, 0);
 function onProjectileHit(fb, target) {
   const owner = fb.ownerEnt;
   if (!owner) return;
-  const kind = fb.water ? 'water' : fb.air ? 'air' : 'fire';
+  const kind = fb.kind === 'earthwall' ? 'earth' : fb.water ? 'water' : fb.air ? 'air' : fb.ice ? 'ice' : fb.electric ? 'electric' : 'fire';
   const victimLocal = !!(target && (target.local || target === G.me));
   GameFeel.impact(fb.pos, kind, 0.8 + (fb.dmg || 10) / 40, victimLocal);
   if (victimLocal && typeof Voice !== 'undefined') Voice.hurt();
@@ -16290,10 +16425,17 @@ const UI = {
     });
     lz.addEventListener('pointermove', (e) => {
       if (e.pointerId !== lid || !lpos) return;
+      if (holdId === e.pointerId) {
+        // HOLDING A CAST: the finger IS the aim — re-aim only, never turn the
+        // camera (turning while aiming fought the tap and bent the shot off the
+        // exact point the player pressed).
+        Input.setTouchAim(e.clientX, e.clientY);
+        lpos = { x: e.clientX, y: e.clientY };
+        return;
+      }
       Input.lookDX += (e.clientX - lpos.x) * 2.2;
       Input.lookDY += (e.clientY - lpos.y) * 2.2;
       lpos = { x: e.clientX, y: e.clientY };
-      if (holdId === e.pointerId) Input.setTouchAim(e.clientX, e.clientY);   // dragging re-aims the held spell
     });
     const endL = (e) => {
       if (e.pointerId === holdId) {
@@ -18574,8 +18716,20 @@ const Game = {
       tr.x += tr.dx * step; tr.z += tr.dz * step;
       tr.traveled += step;
       if (tr.head) { tr.head.position.x = tr.x; tr.head.position.z = tr.z; tr.head.rotation.y += dt * 6; }
-      if (Math.random() < dt * 20) VFX.foam({ x: tr.x + rand(-0.25, 0.25), y: 0.3, z: tr.z + rand(-0.25, 0.25) },
-        { x: rand(-0.5, 0.5), y: rand(1.2, 2.4), z: rand(-0.5, 0.5) }, rand(0.3, 0.5), rand(0.14, 0.26), { alpha: 0.5, color: [0.82, 0.93, 1] });
+      // A REAL TRAIL: crystalline spikes sprout along the path every ~0.4 m and
+      // linger, so the move leaves a visible frozen wake instead of a lone head.
+      tr.patchAcc = (tr.patchAcc || 0) + step;
+      while (tr.patchAcc >= 0.4) {
+        tr.patchAcc -= 0.4;
+        VFX.layIceCrystal(tr.x - tr.dx * tr.patchAcc + rand(-0.12, 0.12), tr.z - tr.dz * tr.patchAcc + rand(-0.12, 0.12));
+      }
+      // cold vapor streaming off the head + a faint frost scar on the ground
+      if (Math.random() < dt * 40) {
+        VFX.foam({ x: tr.x + rand(-0.3, 0.3), y: rand(0.2, 0.7), z: tr.z + rand(-0.3, 0.3) },
+          { x: -tr.dx * rand(0.5, 1.5) + rand(-0.5, 0.5), y: rand(1.2, 2.6), z: -tr.dz * rand(0.5, 1.5) + rand(-0.5, 0.5) },
+          rand(0.3, 0.55), rand(0.14, 0.28), { alpha: 0.5, color: [0.82, 0.93, 1] });
+        VFX.shard({ x: tr.x, y: 0.4, z: tr.z }, { x: rand(-1.5, 1.5), y: rand(1, 3), z: rand(-1.5, 1.5) }, rand(0.3, 0.5), rand(0.05, 0.12), { grav: 6 });
+      }
       let boom = tr.traveled >= CFG.STRAIL_RANGE || tr.ttl <= 0 || Math.hypot(tr.x, tr.z) > CFG.ARENA_R - 1.2;
       if (!boom && !tr.visualOnly) {
         for (const e of G.entities) {
@@ -19678,6 +19832,10 @@ const Game = {
   // key / touch release — fires the held spell toward the aim
   onAbilityRelease(kind) {
     if (kind === 'bubblethrow' && G.me && G.me.elem === 'electricity') { G.me.releaseBlitzDash(); return; }   // v5.0: R release = the charged blitz dash
+    // MOBILE BLITZ FIX: the touch look-zone releases the armed kind ('bubble'),
+    // not the PC 'bubblethrow' alias — without this branch the blitz charged
+    // forever and never dashed ("Electric Blitz does not work").
+    if (kind === 'bubble' && G.me && G.me.elem === 'electricity') { G.me.releaseBlitzDash(); return; }
     if (!(G.me && (G.mode === 'match' || G.mode === 'training') && !G.paused && kind)) return;
     // the release goes through the SAME element routing as the press —
     // ELECTROKINESIS' Q (slot 'fireball') IS the ELECTRIC BOLT (kind
