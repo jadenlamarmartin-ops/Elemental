@@ -16426,9 +16426,12 @@ const UI = {
     lz.addEventListener('pointermove', (e) => {
       if (e.pointerId !== lid || !lpos) return;
       if (holdId === e.pointerId) {
-        // HOLDING A CAST: the finger IS the aim — re-aim only, never turn the
-        // camera (turning while aiming fought the tap and bent the shot off the
-        // exact point the player pressed).
+        // HOLDING A CAST: the finger both steers the camera AND aims. Turning the
+        // view is allowed (the player can look around while an ability is armed);
+        // the aim re-snaps to the finger's CURRENT screen point every move, so the
+        // shot still leaves toward exactly where they are pressing in the live view.
+        Input.lookDX += (e.clientX - lpos.x) * 2.2;
+        Input.lookDY += (e.clientY - lpos.y) * 2.2;
         Input.setTouchAim(e.clientX, e.clientY);
         lpos = { x: e.clientX, y: e.clientY };
         return;
