@@ -110,7 +110,7 @@ body { font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; color: #e8e
 
 .form-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0.8rem 0; flex-wrap: wrap; }
 .form-row label { color: #9fb0c3; font-size: 0.85rem; letter-spacing: 0.1em; }
-.form-row input[type="text"], .form-row input:not([type]) { flex: 1; min-width: 140px; background: #10141c; border: 1px solid #39414f; color: #e8e4da;
+.form-row input[type="text"], .form-row input:not([type]), .form-row input[type="password"], .form-row input[type="email"] { flex: 1; min-width: 140px; background: #10141c; border: 1px solid #39414f; color: #e8e4da;
   border-radius: 8px; padding: 0.6rem 0.8rem; font: inherit; letter-spacing: 0.08em; outline: none; }
 .form-row input:focus { border-color: #ff7a33; }
 .form-row input[type="range"] { flex: 1; min-width: 140px; accent-color: #ff7a33; }
@@ -377,7 +377,11 @@ body.touch .hud-abilities { display: none !important; }
   .howto-cols { grid-template-columns: repeat(3, 1fr); gap: 1rem; }
   .roster .team-col { min-height: 90px; }
 }
-@media (orientation: landscape) and (max-height: 430px) {
+/* v6.1 FIX: the @media (orientation: landscape) and (max-height: 430px) wrapper
+   that used to open here was never closed — it silently swallowed ~60 rules
+   (chat bar, pause/chat cluster, language grid, settings profile styles, menu
+   account chip, toast) into a query that never matches on most screens. The
+   rules below are the only definitions of those selectors, so they are global. */
   /* ---------- CHAT ---------- */
 #chatbar { position: absolute; left: max(14px, env(safe-area-inset-left)); bottom: max(16px, env(safe-area-inset-bottom)); width: min(340px, 46vw); pointer-events: none; z-index: 16; }
 #chat-log { display: flex; flex-direction: column; gap: 3px; margin-bottom: 6px; max-height: 40vh; overflow: hidden; }
@@ -418,12 +422,35 @@ body.touch .hud-abilities { display: none !important; }
 .prof-k { color: #67788c; font-size: 0.6rem; letter-spacing: 0.2em; font-weight: 700; }
 .prof-v { color: #e8e4da; font-size: 0.78rem; word-break: break-all; }
 .prof-v.muted { color: #67788c; }
-#prof-id { cursor: pointer; }
-#prof-id:hover { color: #ffd9c0; }
 #menu-account-chip { margin-top: 0.5rem; color: #8fa0b5; font-size: 0.74rem; letter-spacing: 0.14em; text-align: center; cursor: pointer; transition: color 0.15s; }
 #menu-account-chip:hover { color: #ffd9c0; }
 #menu-account-chip b { color: #9fe8b0; font-weight: 800; }
 #menu-account-chip.guest b { color: #93a5ba; }
+/* ── live connection & sync progress bar (v6.1) — shown on Supabase connect / sign-up / log-in / profile sync ── */
+#cloud-progress { position: fixed; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(460px, 88vw); z-index: 96; background: rgba(13,17,26,0.94); border: 1px solid #33405a; border-radius: 12px; padding: 8px 12px 9px; box-shadow: 0 10px 34px rgba(0,0,0,0.5); transition: opacity 0.35s ease, transform 0.35s ease; pointer-events: none; }
+#cloud-progress.off { opacity: 0; transform: translate(-50%, -10px); }
+#cloud-progress .cp-track { height: 6px; background: #1a2130; border-radius: 4px; overflow: hidden; }
+#cloud-progress .cp-fill { height: 100%; width: 0%; border-radius: 4px; background: linear-gradient(90deg, #2f7dff, #9fe8ff); transition: width 0.45s ease; }
+#cloud-progress.err .cp-fill { background: linear-gradient(90deg, #b3261e, #ff7a33); }
+#cloud-progress .cp-label { font-size: 0.64rem; letter-spacing: 0.16em; color: #9fb0c5; margin-top: 5px; font-weight: 800; }
+#cloud-progress.err .cp-label { color: #ffb3a7; }
+/* read-only name rows (player name comes from the account — no manual input) */
+.mp-name-ro { color: #e8e4da; font-weight: 700; letter-spacing: 0.06em; }
+.mp-name-hint { font-size: 0.62rem; color: #7c8ba0; letter-spacing: 0.05em; margin-top: 2px; }
+/* dedicated ACCOUNT screen */
+.acct-tabs { display: flex; gap: 0.5rem; margin-bottom: 0.65rem; }
+.acct-tabs .mbtn { flex: 1; }
+.acct-tabs .mbtn.sel { outline: 2px solid #ffd9c0; }
+.acct-detail { display: flex; justify-content: space-between; gap: 0.8rem; padding: 0.55rem 0.1rem; border-bottom: 1px dashed #2a3546; font-size: 0.82rem; }
+.acct-detail .ak { color: #8fa0b5; letter-spacing: 0.14em; font-weight: 800; font-size: 0.68rem; }
+.acct-detail .av { color: #e8e4da; font-weight: 700; text-align: right; overflow-wrap: anywhere; }
+.acct-detail .av.muted { color: #7c8ba0; }
+#acct-msg.bad { color: #ffb3a7; }
+/* account rows: keep input + button on one line inside the narrow panel */
+#account .form-row { flex-wrap: nowrap; }
+#account .form-row > label { flex: 0 0 auto; }
+#account .form-row .mp-actions { flex: 1 1 auto; flex-wrap: nowrap; flex-direction: row; align-items: center; min-width: 0; }
+#account .form-row .mp-actions input { min-width: 0; }
 .chat-line.tr { border-left-color: #7fd0e8; color: #bfe9f7; font-style: italic; }
 .chat-line.hist { opacity: 0.8; }
 
@@ -616,7 +643,7 @@ body.touch .hud-abilities { display: none !important; }
       </div>
       <div class="menu-char-chip" id="menu-char-chip">CHARACTER: <b>default bender</b></div>
       <div id="menu-account-chip"><span id="account-chip-k">ACCOUNT STATUS: </span><b id="account-chip-label">GUEST</b></div>
-      <div class="menu-foot">v5.1 — profile in settings · whole-game translation · bigger city · flight · electric mastery · cloud accounts</div>
+      <div class="menu-foot">v6.1 — dedicated account menu · live sync progress · all-element guest names · whole-game translation · cloud accounts</div>
     </div>
   </div>
 
@@ -656,7 +683,7 @@ body.touch .hud-abilities { display: none !important; }
   <div id="charname" class="screen hidden">
     <div class="panel">
       <div class="panel-title">NAME YOUR BENDER</div>
-      <div class="form-row"><label>Character name</label><input id="char-name-input" maxlength="14" placeholder="e.g. Blaze" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="words" enterkeyhint="done"></div>
+      <div class="form-row"><label>Character name</label><input id="char-name-input" maxlength="14" placeholder="e.g. StormWeaver" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="words" enterkeyhint="done"></div>
       <div class="mp-actions">
         <button id="btn-char-save" class="mbtn primary">SAVE CHARACTER</button>
         <button id="btn-char-cancel" class="mbtn back">DISCARD</button>
@@ -679,7 +706,7 @@ body.touch .hud-abilities { display: none !important; }
   <div id="mp" class="screen hidden">
     <div class="panel">
       <div class="panel-title">MULTIPLAYER</div>
-      <div class="form-row"><label>Your name</label><input id="mp-name" maxlength="14" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="words"></div>
+      <div class="form-row"><label>Your name</label><div><span id="mp-name-ro" class="mp-name-ro">…</span><div class="mp-name-hint">from your account · change it in ACCOUNT</div></div></div>
       <div class="form-row"><label>Match size</label>
         <div class="seg" id="mp-mode">
           <button data-mode="2">1 v 1</button><button data-mode="4">2 v 2</button><button data-mode="6">3 v 3</button><button data-mode="8">4 v 4</button>
@@ -715,7 +742,7 @@ body.touch .hud-abilities { display: none !important; }
   <div id="ps" class="screen hidden">
     <div class="panel">
       <div class="panel-title">PUBLIC SERVERS</div>
-      <div class="form-row"><label>Your name</label><input id="ps-name" maxlength="14" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" placeholder="BENDER NAME"></div>
+      <div class="form-row"><label>Your name</label><div><span id="ps-name-ro" class="mp-name-ro">…</span><div class="mp-name-hint">from your account · change it in ACCOUNT</div></div></div>
       <div class="ps-actions">
         <button id="btn-ps-random" class="mbtn primary">JOIN RANDOM SERVER</button>
         <button id="btn-ps-browse" class="mbtn primary">CHOOSE SERVER</button>
@@ -947,33 +974,19 @@ body.touch .hud-abilities { display: none !important; }
     </div>
   </div>
 
-  <!-- SETTINGS — profile + preferences + language (v5.1: ALL sign-in lives here) -->
+  <!-- SETTINGS — profile + preferences + language (v6.1: account management lives in the dedicated ACCOUNT screen) -->
   <div id="settings" class="screen hidden">
     <div class="panel">
       <div class="panel-title">SETTINGS</div>
       <div class="set-sec first">PROFILE</div>
       <div class="prof-row"><span>Account status</span><span id="prof-status" class="prof-pill"><span class="dotp"></span><span id="prof-status-text">GUEST — NOT SIGNED IN</span></span></div>
       <div class="prof-row">
-        <div class="prof-kv"><span class="prof-k">EMAIL</span><span class="prof-v muted" id="prof-email">—</span></div>
-        <div class="prof-kv"><span class="prof-k">PLAYER ID</span><span class="prof-v muted" id="prof-id" title="TAP TO COPY">—</span></div>
+        <div class="prof-kv"><span class="prof-k">DISPLAY NAME</span><span class="prof-v" id="prof-display">…</span></div>
       </div>
-      <div class="form-row"><label>Player name</label><input id="prof-name" maxlength="14" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="words" enterkeyhint="done"></div>
-      <div class="mp-actions"><button id="btn-prof-name" class="mbtn">SAVE NAME</button></div>
-      <div id="auth-form">
-        <div class="form-row"><label>Email</label><input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com" spellcheck="false"></div>
-        <div class="form-row"><label>Password</label><input id="auth-pass" type="password" autocomplete="current-password" placeholder="minimum 6 characters"></div>
-        <div class="mp-actions">
-          <button id="btn-auth-login" class="mbtn primary">LOG IN</button>
-          <button id="btn-auth-signup" class="mbtn">CREATE PROFILE</button>
-        </div>
+      <div class="hint-line">Your in-game name is always your Account Username once signed in — guests play under a random elemental starter name. Everything account-related lives in ACCOUNT.</div>
+      <div class="mp-actions">
+        <button id="btn-account-open" class="mbtn primary">ACCOUNT</button>
       </div>
-      <div id="auth-ok" class="hidden">
-        <div class="mp-actions">
-          <button id="btn-auth-sync" class="mbtn">SYNC SAVE NOW</button>
-          <button id="btn-auth-logout" class="mbtn">SIGN OUT</button>
-        </div>
-      </div>
-      <div class="hint-line" id="auth-status">Sign in to sync your profile and save across devices — guests play locally.</div>
       <div class="set-sec">PREFERENCES</div>
       <div class="form-row"><label>Camera sensitivity</label><input type="range" id="set-sens" min="0.3" max="2.5" step="0.1" value="1"></div>
       <div class="form-row"><label>Volume</label><input type="range" id="set-vol" min="0" max="1" step="0.05" value="0.8"></div>
@@ -989,11 +1002,68 @@ body.touch .hud-abilities { display: none !important; }
     </div>
   </div>
 
+  <!-- ACCOUNT — dedicated account screen (v6.1): guest = Sign Up / Log In · linked = details + recovery email -->
+  <div id="account" class="screen hidden">
+    <div class="panel">
+      <div class="panel-title">ACCOUNT</div>
+      <!-- STATE A — guest / unlinked -->
+      <div id="acct-guest-view">
+        <div class="acct-tabs">
+          <button id="btn-tab-signup" class="mbtn primary sel">SIGN UP</button>
+          <button id="btn-tab-login" class="mbtn">LOG IN</button>
+        </div>
+        <div id="acct-signup">
+          <div class="form-row"><label>Username</label><input id="su-username" maxlength="14" autocomplete="username" placeholder="3–14 letters, numbers, _" spellcheck="false" autocorrect="off" autocapitalize="off"></div>
+          <div class="form-row"><label>Password</label><input id="su-pass" type="password" autocomplete="new-password" placeholder="minimum 6 characters"></div>
+          <div class="form-row"><label>Confirm password</label><input id="su-pass2" type="password" autocomplete="new-password" placeholder="type the password again"></div>
+          <div class="mp-actions"><button id="btn-signup-do" class="mbtn primary">CREATE PROFILE</button></div>
+          <div class="hint-line">CREATE PROFILE upgrades this guest — all progress, settings and characters stay with you. A recovery email can be linked afterwards.</div>
+        </div>
+        <div id="acct-login" class="hidden">
+          <div class="form-row"><label>Username</label><input id="li-username" maxlength="40" autocomplete="username" placeholder="username or linked email" spellcheck="false" autocorrect="off" autocapitalize="off"></div>
+          <div class="form-row"><label>Password</label><input id="li-pass" type="password" autocomplete="current-password" placeholder="your password"></div>
+          <div class="mp-actions"><button id="btn-login-do" class="mbtn primary">LOG IN</button></div>
+          <div class="hint-line">Sign in with your username — or with your linked recovery email on any device.</div>
+        </div>
+        <div class="hint-line">Guests play locally. Your random elemental starter name becomes your Account Username the moment you link an account.</div>
+      </div>
+      <!-- STATE B — linked / signed in -->
+      <div id="acct-linked" class="hidden">
+        <div class="acct-detail"><span class="ak">USERNAME</span><span class="av" id="acct-name-v">—</span></div>
+        <div class="acct-detail"><span class="ak">EMAIL</span><span class="av muted" id="acct-email-v">NOT LINKED</span></div>
+        <div class="acct-detail"><span class="ak">PROFILE SYNC</span><span class="av" id="acct-sync-v">—</span></div>
+        <div class="hint-line" id="acct-cool">Username &amp; password: 1 change per 30 days · recovery email: 2 per 30 days.</div>
+        <div class="set-sec">RECOVERY EMAIL</div>
+        <div class="form-row"><label>Recovery email</label><div class="mp-actions" style="gap:0.5rem"><input id="acct-email" type="email" autocomplete="email" placeholder="you@example.com" spellcheck="false" style="flex:1"><button id="btn-acct-email" class="mbtn">LINK</button></div></div>
+        <div id="acct-transfer" class="hidden">
+          <div class="hint-line" id="acct-transfer-msg"></div>
+          <div class="form-row"><label>Verification code</label><div class="mp-actions" style="gap:0.5rem"><input id="acct-code" inputmode="numeric" maxlength="6" placeholder="6-digit code" style="flex:1"><button id="btn-acct-verify" class="mbtn primary">VERIFY</button></div></div>
+        </div>
+        <div class="set-sec">CHANGE CREDENTIALS</div>
+        <div class="form-row"><label>Change username</label><div class="mp-actions" style="gap:0.5rem"><input id="acct-username" maxlength="14" spellcheck="false" autocorrect="off" autocapitalize="off" placeholder="new username" style="flex:1"><button id="btn-acct-username" class="mbtn">CHANGE</button></div></div>
+        <div class="form-row"><label>New password</label><div class="mp-actions" style="gap:0.5rem"><input id="acct-pass" type="password" autocomplete="new-password" placeholder="minimum 6 characters" style="flex:1"><button id="btn-acct-pass" class="mbtn">CHANGE</button></div></div>
+        <div class="hint-line" id="acct-status">Username and password can change once every 30 days · recovery email twice per 30 days.</div>
+        <div class="mp-actions">
+          <button id="btn-acct-sync" class="mbtn">SYNC SAVE NOW</button>
+          <button id="btn-acct-signout" class="mbtn">SIGN OUT</button>
+        </div>
+      </div>
+      <div class="hint-line" id="acct-msg">Connecting to the account server…</div>
+      <button id="btn-account-close" class="mbtn back">&#8592; BACK</button>
+    </div>
+  </div>
+
+  <!-- LIVE CONNECTION & SYNC PROGRESS BAR (v6.1) -->
+  <div id="cloud-progress" class="off">
+    <div class="cp-track"><div class="cp-fill" id="cp-fill"></div></div>
+    <div class="cp-label" id="cp-label">CONNECTING…</div>
+  </div>
+
   <!-- END SCREEN -->
   <div id="end" class="screen hidden">
     <div class="panel">
       <div id="end-title" class="end-title">VICTORY</div>
-      <div id="end-sub" class="end-sub">The flame bows to no one.</div>
+      <div id="end-sub" class="end-sub">Mastery bows to no element.</div>
       <div id="end-stats" class="end-stats"></div>
       <div class="mp-actions">
         <button id="btn-rematch" class="mbtn primary">REMATCH</button>
@@ -3035,6 +3105,7 @@ class LocalSession extends BaseSession {
 //   localStorage.setItem('elemental.server', '<origin>')
 // once in the browser console (an empty string clears the override).
 const PS_ORIGIN = (() => {
+  if (typeof window !== 'undefined' && window.ELEM_BACKEND) return String(window.ELEM_BACKEND).replace(/\/+$/, '');
   const RAILWAY = 'https://elemental-production-e20c42d3.up.railway.app';
   try {
     const qs = new URLSearchParams(location.search).get('srv');
@@ -3044,6 +3115,7 @@ const PS_ORIGIN = (() => {
   } catch (e) {}
   return RAILWAY;
 })();
+window.ELEM_PS_ORIGIN = PS_ORIGIN;
 const PS_WS = PS_ORIGIN.replace(/^http/, 'ws') + '/mqtt';
 
 // WAKE THE CLOUD SERVER: the Render free tier spins down after ~15 idle minutes
@@ -7387,6 +7459,11 @@ const VFX = {
     this._drawIcon(rec);
     return rec;
   },
+  setPlateElem(rec, elem) {   // live element sync for an already-built nameplate
+    if (!rec || !elem || rec.elem === elem) return;
+    rec.elem = elem;
+    this._drawIcon(rec);
+  },
   _drawPlate(rec) {   // the NAME (above the head)
     const ctx = rec.nameS.cv.getContext('2d');
     ctx.clearRect(0, 0, 256, 64);
@@ -9872,7 +9949,6 @@ const CityKit = {
             this.credits = j.sources || null;
           }
         } catch (e) {}
-        this.surfacePass();
         this.ready = true;
       } catch (e) { console.warn('[citykit] primitives fallback:', e && e.message); }
     })();
@@ -13665,6 +13741,7 @@ class Entity {
 
   // ---------- damage ----------
   applyDamage(amount, fromId, kind, fromPos) {
+    if (!this.alive) return;   // CORPSE IMMUNITY: a downed body takes no damage and can never re-die
     if (!this.alive) return;
     amount = Math.max(0, Math.min(200, +amount || 0));   // NaN / negative / absurd firewall
     if (amount <= 0 && kind !== 'dizzy') return;
@@ -13805,6 +13882,7 @@ class Entity {
   }
 
   die(fromId) {
+    if (!this.alive) return;   // already down — the death clip must never replay
     this.alive = false;
     // a dying bender's flames go OUT with them — the burn flag must never ride
     // into the next round's snapshots (the corpse burned and the next-round
@@ -13876,6 +13954,40 @@ class Entity {
     if (this.kind === 'dummy') this.respawnT = 3;
   }
 
+  playDeathPose() {   // NET replica death: same visual contract as die() — one
+    // random death clip, then the body HOLDS its final lying pose (never idle)
+    if (!this.alive && this._ragDead) return;   // already posed
+    this._ragDead = true;
+    this._ragT = 9999; this._ragAfter = 0;
+    this._streamOn = false; if (typeof VFX !== 'undefined' && VFX.stopStream) VFX.stopStream(this);
+    if (typeof VFX !== 'undefined') { VFX.detachAirLeaves(this); if (this._airShieldVfx) VFX.detachAirShield(this, 'silent'); if (this._frozenVfx) VFX.detachIceBlock(this, false); if (this._stunVfx) VFX.detachStunArcs(this); }
+    this._burnT = 0; this.rBurn = false;
+    if (!this.animator) return;
+    const names = Object.keys(this.animator.actions || {})
+      .filter((n) => /^death_[a-z0-9]+$/.test(n) && this.animator.actions[n]);
+    if (names.length) {
+      const pick = names[(Math.random() * names.length) | 0];
+      this.setState('ko', true);
+      this.animator.play(pick, { fade: 0.14, restart: true, loop: THREE.LoopOnce || 2200 });
+      this._deathEnd = String(pick).replace(/_[0-9]+$/, '') + '_end';
+      this._deathHeld = true;
+    } else if (this.animator.actions['ragdoll']) {
+      this.setState('ko', true);
+      this.animator.play('ragdoll', { fade: 0.16, restart: true, loop: THREE.LoopOnce || 2200 });
+      this._deathHeld = true;
+    } else {
+      this._deathHeld = false;   // no death clips available: freeze the last pose instead of idling
+      if (this.animator.mixer) this.animator.mixer.timeScale = 0;
+    }
+  }
+  reviveFromNet() {   // NET replica respawn: stand the body back up cleanly
+    this._ragDead = false; this._ragT = 0; this._ragAfter = 0; this._deathHeld = false; this._deathEnd = null;
+    if (this.animator) {
+      if (this.animator.mixer) this.animator.mixer.timeScale = 1;
+      this.animator.hardReset('idle');
+    }
+    if (this.char && this.char.model) { this.char.model.rotation.x = 0; this.char.model.rotation.z = 0; this.char.model.position.y = 0; }
+  }
   respawn(x, z, yaw) {
     this.hp = this.hpMax; this.chi = this.chiMax; this.stam = this.stamMax;
     this.alive = true; this.koT = 0;
@@ -14622,6 +14734,7 @@ class Entity {
     // GROUND + ROOFS: the floor is y=0, and any object footprint under the
     // feet whose top is at/below the body CATCHES the landing — cars, the
     // fountain rim, and (with flight) every building roof stand-able
+    if (!isFinite(this.pos.y) || !isFinite(this.pos.x) || !isFinite(this.pos.z)) { this.pos.set(0, 0.2, 0); this.vel.set(0, 0, 0); }   // a poisoned coordinate must never fall through the world
     let gY = 0;
     // v6.0 OPEN WATER: inside the lake the floor is the sandy bed, not y=0
     const _LK = G.world && G.world.lake;
@@ -14688,7 +14801,7 @@ class Entity {
     clampToBounds(this.pos);
     for (const o of G.world.obstacles) {
       const top = o.h || 3;
-      if (this.pos.y >= top - 0.55) continue;              // at/above the top → over it or standing on it
+      if (this.pos.y >= top - 0.25) continue;              // at/above the top → over it or standing on it (0.25 m step; taller solids collide so bodies never clip their upper half)
       // v5.0 PRE-FRACTURED BUILDING SWAP: hit a building at speed and its
       // facade locally swaps to the damaged version — cracked windows, a torn
       // entry hole, debris, and an impact impulse that stops you dead
@@ -14905,7 +15018,10 @@ class Entity {
     if (isFinite(m.hp)) this.hp = m.hp;          // null/NaN from a corrupt or
     if (isFinite(m.chi)) this.chi = m.chi;       // legacy snapshot never poisons
     if (isFinite(m.stam)) this.stam = m.stam;    // the bars
+    const wasAlive = this.alive;
     this.alive = !!m.alive;
+    if (wasAlive && !this.alive) this.playDeathPose();        // remote corpse: death clip + HOLD the lying pose
+    else if (!wasAlive && this.alive) this.reviveFromNet();   // respawned peer: clean standing reset
     this.rHeld = m.hk || null;
     this.rCharge = m.ch || 1;
     // element stream rides the snapshot's st flag (self-healing: a dropped
@@ -14928,6 +15044,7 @@ class Entity {
     if (m.el && m.el !== this.elem) {
       this.elem = String(m.el);
       if (this._airShieldVfx) { VFX.detachAirShield(this, 'silent'); VFX.attachAirShield(this); }
+      if (this.plate && this.plate.elem !== this.elem) VFX.setPlateElem(this.plate, this.elem);   // the overhead icon follows the body
     }
     // frozen / stunned flags drive the ice block + spark visuals on replicas
     const fzOn = this.alive && !!m.fz;
@@ -16087,7 +16204,7 @@ const AB_ICONS = {
     '<path d="M4.5 16.6C4.9 9.8 8.6 5.6 13.2 5.6c3.2 0 5.4 2 6.3 4.4l-2.2 1.1c-.9-1.7-2.3-2.7-4-2.7-3 0-5.6 3.3-6 8.2z" fill="currentColor" opacity="0.35" stroke="none"/><path d="M4.5 16.6C4.9 9.8 8.6 5.6 13.2 5.6c3.2 0 5.4 2 6.3 4.4l-2.2 1.1c-.9-1.7-2.3-2.7-4-2.7-3 0-5.6 3.3-6 8.2z"/>'),
 };
 const UI = {
-  screens: ['loading', 'intro', 'menu', 'mp', 'ps', 'lobby', 'elem', 'pause', 'howto', 'settings', 'end', 'avaturn', 'charmgr', 'charname', 'language'],
+  screens: ['loading', 'intro', 'menu', 'mp', 'ps', 'lobby', 'elem', 'pause', 'howto', 'settings', 'account', 'end', 'avaturn', 'charmgr', 'charname', 'language'],
   bannerQueue: [],
   bannerT: 0,
 
@@ -17106,7 +17223,7 @@ const UI = {
     const S = G.settings;
     $('btn-training').onclick = () => { SFX.init(); SFX.uiClick(); Game.startTrainingFlow(); };
     $('btn-multi').onclick = () => { SFX.init(); SFX.uiClick(); this.showScreen('mp'); };
-    $('btn-public').onclick = () => { SFX.init(); SFX.uiClick(); this.showScreen('ps'); try { $('ps-name').value = localStorage.getItem('elemental.psname') || $('mp-name').value || $('ps-name').value; } catch (e) {} };
+    $('btn-public').onclick = () => { SFX.init(); SFX.uiClick(); this.showScreen('ps'); try { Cloud.applyName(); } catch (e) {} };
     $('btn-ps-back').onclick = () => { SFX.uiClick(); Game.leaveNet(); this.showScreen('menu'); };
     $('btn-ps-random').onclick = () => { SFX.uiClick(); Game.publicJoinRandom(); };
     $('btn-ps-browse').onclick = () => { SFX.uiClick(); Game.publicBrowse(); };
@@ -17118,8 +17235,9 @@ const UI = {
     $('btn-mp-back').onclick = () => { SFX.uiClick(); this.showScreen('menu'); };
     $('btn-elem-back').onclick = () => { SFX.uiClick(); if (G.mode === 'menu') this.showScreen('menu'); else if (Net.room) this.showScreen('lobby'); };
 
-    // name default
-    $('mp-name').value = 'Firebender' + ((Math.random() * 900 + 100) | 0);
+    // name default — the player name comes from the ACCOUNT (signed in) or a
+    // random elemental/magic starter name (guests); there is no manual input
+    try { Cloud.applyName(); } catch (e) {}
 
     // segments
     this.seg('mp-mode', 'mode', (v) => this._mpCfg().mode = +v, '2');
@@ -17153,7 +17271,7 @@ const UI = {
     // element cards
     document.querySelectorAll('.ecard').forEach((c) => {
       c.onclick = () => {
-        if (c.classList.contains('locked')) { this.toast(c.dataset.elem.toUpperCase() + ' is not yet awakened — only FIRE answers.'); return; }
+        if (c.classList.contains('locked')) { this.toast(c.dataset.elem.toUpperCase() + ' is not yet awakened.'); return; }
         document.querySelectorAll('.ecard').forEach((x) => x.classList.remove('sel'));
         c.classList.add('sel');
         SFX.elemPick(c.dataset.elem);
@@ -17232,7 +17350,8 @@ const UI = {
   },
   _mpCfg() {
     const cfg = Game.mpCfg || (Game.mpCfg = { mode: 2, team: 'auto', fillBots: true, bo: 3, name: '' });
-    cfg.name = $('mp-name').value.trim() || 'Firebender';
+    // v6.1 — the player name is account-driven everywhere (no manual input)
+    try { cfg.name = (Cloud.resolveName() || 'Bender').slice(0, 14); } catch (e) { if (!cfg.name) cfg.name = 'Bender'; }
     return cfg;
   },
   setConnDot(cls, label) {
@@ -17825,7 +17944,7 @@ const Game = {
     this.cleanupEntities();
     const elem = this._elem || 'fire';
     const me = new Entity({
-      kind: 'player', id: 'local', name: UI._mpCfg().name || 'Firebender',
+      kind: 'player', id: 'local', name: UI._mpCfg().name || Cloud.resolveName(),
       team: 0, x: 0, z: 10, yaw: Math.PI, tint: ELEMS[elem].tint, elem,
       avatar: G.activeAvatarGLTF || null,
     });
@@ -17899,7 +18018,7 @@ const Game = {
       const myId = Net.session.id;
       this.isMatchHost = true;
       this.lobby = {
-        players: [{ id: myId, name: cfg.name || 'Firebender', team: cfg.team ?? 'auto', host: true, me: true }],
+        players: [{ id: myId, name: cfg.name || Cloud.resolveName(), team: cfg.team ?? 'auto', host: true, me: true }],
         mode: cfg.mode || 2, bo: cfg.bo || 3, code, hostId: myId, fillBots: cfg.fillBots ?? true,
       };
       this.balanceTeams();
@@ -17971,7 +18090,7 @@ const Game = {
         this.isMatchHost = !!ev.guest; // if event has guest, I am the host
         this.lobby = {
           players: [
-            { id: myId, name: (this.mpCfg && this.mpCfg.name) || 'Firebender', team: (this.mpCfg && this.mpCfg.team) ?? 'auto', host: !!ev.guest, me: true },
+            { id: myId, name: (this.mpCfg && this.mpCfg.name) || Cloud.resolveName(), team: (this.mpCfg && this.mpCfg.team) ?? 'auto', host: !!ev.guest, me: true },
             { id: other.id, name: other.name || 'Challenger', team: other.team, host: !ev.guest },
           ],
           mode: (this.mpCfg && this.mpCfg.mode) || 2,
@@ -18007,7 +18126,7 @@ const Game = {
           const myId = Net.session.id;
           const imHost = Net.role === 'host';
           this.lobby = {
-            players: [{ id: myId, name: (this.mpCfg && this.mpCfg.name) || 'Firebender', team: (this.mpCfg && this.mpCfg.team) ?? 'auto', host: imHost, me: true }],
+            players: [{ id: myId, name: (this.mpCfg && this.mpCfg.name) || Cloud.resolveName(), team: (this.mpCfg && this.mpCfg.team) ?? 'auto', host: imHost, me: true }],
             mode: (this.mpCfg && this.mpCfg.mode) || 2,
             bo: (this.mpCfg && this.mpCfg.bo) || 3,
             code: Net.room, hostId: imHost ? myId : '?',
@@ -18171,7 +18290,7 @@ const Game = {
         for (let i = have; i < perTeam; i++) {
           const cfg = arr[i];
           if (!cfg || !cfg.on) continue;
-          L.players.push({ id: 'bot' + (botN++), name: ['Blaze', 'Cinder', 'Ash', 'Ember', 'Scorch', 'Flint'][botN % 6], team, bot: true, botElem: cfg.elem || 'random', botDiff: cfg.diff || 3 });
+          L.players.push({ id: 'bot' + (botN++), name: ['Ember', 'Torrent', 'Boulder', 'Zephyr', 'Volt', 'Frost', 'Cinder', 'Arcane', 'Gale', 'Terra'][botN % 10], team, bot: true, botElem: cfg.elem || 'random', botDiff: cfg.diff || 3 });
         }
       }
     }
@@ -18194,7 +18313,7 @@ const Game = {
     const myId = Net.session ? Net.session.id : 'local';
     const cfg = (this._botCfg && this._botCfg.length) ? this._botCfg : [{ elem: this._botElem || 'random', diff: this._botDiff || 3 }];
     const names = ['Ember', 'Boulder', 'Cinder'];
-    const players = [{ id: myId, name: (this.mpCfg && this.mpCfg.name) || 'Firebender', team: 0, me: true }];
+    const players = [{ id: myId, name: (this.mpCfg && this.mpCfg.name) || Cloud.resolveName(), team: 0, me: true }];
     for (let i = 0; i < cfg.length; i++) {
       players.push({ id: 'bot' + (i + 1), name: names[i % names.length], team: 1, bot: true, botElem: cfg[i].elem || 'random', botDiff: cfg[i].diff || 3 });
     }
@@ -18242,7 +18361,7 @@ const Game = {
       const myId2 = Net.session ? Net.session.id : 'local';
       const cfg = (this._botCfg && this._botCfg.length) ? this._botCfg : [{ elem: this._botElem || 'random', diff: this._botDiff || 3 }];
       const names = ['Ember', 'Boulder', 'Cinder'];
-      const players = [{ id: myId2, name: (this.mpCfg && this.mpCfg.name) || 'Firebender', team: 0, me: true }];
+      const players = [{ id: myId2, name: (this.mpCfg && this.mpCfg.name) || Cloud.resolveName(), team: 0, me: true }];
       for (let i = 0; i < cfg.length; i++) {
         players.push({ id: 'bot' + (i + 1), name: names[i % names.length], team: 1, bot: true, botElem: cfg[i].elem || 'random', botDiff: cfg[i].diff || 3 });
       }
@@ -18456,7 +18575,7 @@ const Game = {
         ['Rounds — Team A', M.wins[0]],
         ['Rounds — Team B', M.wins[1]],
       ];
-      UI.showEnd(draw ? 'DRAW' : won ? 'VICTORY' : 'DEFEAT', draw ? 'Both flames faded together.' : won ? 'The flame bows to no one.' : 'The arena remembers the fallen.', stats, !won && !draw);
+      UI.showEnd(draw ? 'DRAW' : won ? 'VICTORY' : 'DEFEAT', draw ? 'Both benders faded together.' : won ? 'Mastery bows to no element.' : 'The arena remembers the fallen.', stats, !won && !draw);
       $('btn-rematch').style.display = draw || true ? '' : 'none';
     }
   },
@@ -18473,6 +18592,8 @@ const Game = {
     if (!e || e.kind !== 'remote' || e.elem === elem) return;
     e.elem = elem;
     if (e._airShieldVfx) { VFX.detachAirShield(e, 'silent'); VFX.attachAirShield(e); }
+    if (e.plate && e.plate.elem !== elem) VFX.setPlateElem(e.plate, elem);   // the overhead icon follows the body
+    (G.remoteElems = G.remoteElems || {})[e.id] = elem;   // last-known element, survives roster loss
   },
 
   onEntityDeath(e, fromId) {
@@ -18604,6 +18725,7 @@ const Game = {
       const r = await fetch(PS_ORIGIN + '/api/join-random', { cache: 'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const room = await r.json();
+      if (room && room.full) { this.setPsStatus('All public servers are full — try again soon'); return; }
       this.netPublicJoin(room, true);
     } catch (e) {
       this.setPsStatus('Cannot reach the cloud server — try again shortly');
@@ -18611,8 +18733,8 @@ const Game = {
   },
   async netPublicJoin(room, auto) {
     if (!room || !room.id) return;
-    const name = ($('ps-name').value.trim() || (this.mpCfg && this.mpCfg.name) || 'Bender').slice(0, 14);
-    try { localStorage.setItem('elemental.psname', name); } catch (e) {}
+    // v6.1 — the name is account-driven (guests keep their elemental starter name)
+    const name = (Cloud.resolveName() || 'Bender').slice(0, 14);
     this.mpCfg = this.mpCfg || { mode: 2, team: 'auto', fillBots: true, bo: 3, name: '' };
     this.mpCfg.name = name;
     this.lobby = null; this.isMatchHost = false;
@@ -19663,6 +19785,14 @@ const Game = {
     if (!e || e.local) return;
     if (m.kind === 'flyon' || m.kind === 'flyoff') { Flight.setRemote(e, m.kind === 'flyon'); return; }
     if (this._ghostSince && this._ghostSince[e.id]) { delete this._ghostSince[e.id]; UI.toast(e.name + ' is back', 2200); }
+    if (e.elem === 'fire') {   // 'fire' is also the construction default — verify against known truth before skinning anything
+      const known = (G.remoteElems && G.remoteElems[e.id]) || ((G.match && G.match.roster || []).find((p) => p.id === e.id) || {}).elem;
+      if (known && known !== 'fire') {
+        e.elem = known;
+        if (e._airShieldVfx) { VFX.detachAirShield(e, 'silent'); VFX.attachAirShield(e); }
+        if (e.plate && e.plate.elem !== known) VFX.setPlateElem(e.plate, known);
+      }
+    }
     // corrupt/hostile payload guard: every kind below indexes fixed fields — a
     // malformed message must skip cleanly instead of throwing mid-frame
     const need = (arr) => Array.isArray(arr) && arr.length >= 2;
@@ -20553,11 +20683,12 @@ Object.assign(Entity.prototype, {
     }
   },
   hpRegenTick(dt) {
+    if (!this.alive) { this._hpSecAcc = 0; return; }   // DEATH GATE: regeneration stays OFF from 0 HP until respawn() re-arms it
     this._hpSecAcc = (this._hpSecAcc || 0) + dt;
     if (this._hpSecAcc >= 1) {
       const heal = (1 / CFG.HP_REGEN_TICK) * this._hpSecAcc;    // 2 HP per second — same total
       this._hpSecAcc = 0;
-      if (this.hp > 0 && this.hp < this.hpMax) this.hp = Math.min(this.hpMax, this.hp + heal);
+      if (this.hp > 0 && this.hp < this.hpMax) this.hp = Math.max(0, Math.min(this.hpMax, this.hp + heal));
     }
   },
   drainChi(amount) {
@@ -21188,7 +21319,7 @@ const I18N = {
     this._queue.clear();
     if (!texts.length) return;
     try {
-      const r = await fetch('/api/translate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      const r = await fetch(window.ELEM_PS_ORIGIN + '/api/translate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ texts, target_lang: this.lang }) });
       if (!r.ok) return;
       const j = await r.json();
@@ -21207,7 +21338,7 @@ const I18N = {
     if (this._pending.has(key)) return null;
     this._pending.add(key);
     try {
-      const r = await fetch('/api/translate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      const r = await fetch(window.ELEM_PS_ORIGIN + '/api/translate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: src, target_lang: target || 'en' }) });
       if (!r.ok) return null;
       const j = await r.json();
@@ -21290,7 +21421,7 @@ const I18N = {
     this._walk(root);
     this._attrs(root);
   },
-  _ALL: ['loading', 'menu', 'mp', 'ps', 'lobby', 'elem', 'pause', 'howto', 'settings', 'end', 'avaturn', 'charmgr', 'charname', 'language', 'hud', 'touch-ui'],
+  _ALL: ['loading', 'menu', 'mp', 'ps', 'lobby', 'elem', 'pause', 'howto', 'settings', 'account', 'end', 'avaturn', 'charmgr', 'charname', 'language', 'hud', 'touch-ui'],
   applyAll() {
     for (const id of this._ALL) { const el = document.getElementById(id); if (el) this.applyTo(el); }
   },
@@ -21361,20 +21492,106 @@ const Cloud = {
   url: 'https://paravnkudoizsuutunji.supabase.co',
   key: 'sb_publishable_AWjt7dGRgz1N5caL-LlIPw_uns7z0y1',
   sb: null, user: null,
+  // ── LIVE CONNECTION & SYNC PROGRESS BAR (v6.1) ────────────────────────────
+  // Real stages tied to the actual network/auth calls:
+  //   Connecting → Authenticating → Syncing Profile → Complete
+  _progTimer: null,
+  prog(stage, label) {
+    const bar = document.getElementById('cloud-progress');
+    const fill = document.getElementById('cp-fill');
+    const lab = document.getElementById('cp-label');
+    if (!bar || !fill || !lab) return;
+    const P = { connect: [12, 'CONNECTING…'], auth: [45, 'AUTHENTICATING…'], sync: [78, 'SYNCING PROFILE…'], done: [100, label || 'COMPLETE'] };
+    try { clearTimeout(this._progTimer); } catch (e) {}
+    if (stage === 'fail') {
+      bar.classList.add('err');
+      bar.classList.remove('off');
+      fill.style.width = '100%';
+      lab.textContent = (label || 'CONNECTION FAILED').toUpperCase();
+      this._progTimer = setTimeout(() => bar.classList.add('off'), 3200);
+      return;
+    }
+    const p = P[stage] || P.connect;
+    bar.classList.remove('err', 'off');
+    fill.style.width = p[0] + '%';
+    lab.textContent = label || p[1];
+    if (stage === 'done') this._progTimer = setTimeout(() => bar.classList.add('off'), 1500);
+  },
+  // ── v6.1 NAMES — Account Username everywhere · elemental guest starters ──
+  GUEST_FIRST: ['Aero', 'Terra', 'Hydro', 'Ember', 'Gale', 'Arcane', 'Tide', 'Volt', 'Frost', 'Geo', 'Cryo', 'Aether', 'Zephyr', 'Magma', 'Lumen', 'Umbra'],
+  GUEST_LAST: ['Drift', 'Stone', 'Pulse', 'Spark', 'Wisp', 'Shift', 'Storm', 'Flux', 'Nova', 'Rift', 'Wave', 'Surge', 'Veil', 'Glide'],
+  genGuestName() {
+    return this.GUEST_FIRST[(Math.random() * this.GUEST_FIRST.length) | 0] + this.GUEST_LAST[(Math.random() * this.GUEST_LAST.length) | 0];
+  },
+  resolveName() {
+    // signed in → the Account Username IS the display name, everywhere in-game
+    if (this.user && this.user.user_metadata && this.user.user_metadata.username) return this.user.user_metadata.username;
+    try { const v = localStorage.getItem('elemental.username'); if (this.user && v) return v; } catch (e) {}
+    // guests → a stable random elemental/magic starter name (all four elements + magic)
+    try {
+      let g = localStorage.getItem('elemental.guestName');
+      if (!g || !/^[A-Za-z]{5,14}$/.test(g)) { g = this.genGuestName(); localStorage.setItem('elemental.guestName', g); }
+      return g;
+    } catch (e) { return 'ArcaneShift'; }
+  },
+  applyName() {
+    const n = this.resolveName();
+    if (typeof Game !== 'undefined' && Game.mpCfg) Game.mpCfg.name = n;
+    for (const id of ['mp-name-ro', 'ps-name-ro', 'prof-display']) { const el = document.getElementById(id); if (el) el.textContent = n; }
+    return n;
+  },
+  // Username accounts live on a deterministic synthetic Supabase address
+  // (username@game.local). It is a login key only — never shown anywhere.
+  synthEmail(u) { return String(u || '').trim().toLowerCase() + '@game.local'; },
+  rememberAcctEmail() {
+    try {
+      const e = this.user && this.user.email;
+      if (e && !String(e).endsWith('@game.local')) localStorage.setItem('elemental.acctEmail', String(e));
+      else localStorage.removeItem('elemental.acctEmail');
+    } catch (e) {}
+  },
+  _storedUsername() { try { return localStorage.getItem('elemental.username') || null; } catch (e) { return null; } },
+  // A real ACCOUNT means the user carries a username — the silent anonymous
+  // guest UUID (no email, no username) must never count as "signed in"
+  acctSigned() { return !!(this.user && this.user.user_metadata && this.user.user_metadata.username); },
   init() {
     try {
-      if (!window.supabase) { console.warn('[cloud] supabase-js failed to load — guest mode'); return; }
+      if (!window.supabase) { console.warn('[cloud] supabase-js failed to load — guest mode'); this.prog('fail', 'OFFLINE — GUEST MODE'); return; }
+      this.prog('connect');
       this.sb = window.supabase.createClient(this.url, this.key, { auth: { persistSession: true } });
-      this.sb.auth.getSession().then(({ data }) => {
+      this.sb.auth.signInAnonymously().catch(() => {});   // SILENT GUEST UUID — persisted by persistSession; never shown anywhere
+      this.sb.auth.getSession().then(async ({ data }) => {
         // getSession resolves { session, error } — reading data.user (undefined)
         // used to race onAuthStateChange and flip a restored session to GUEST
         const u = (data && data.session && data.session.user) || null;
-        if (u) { this.user = u; this.refreshUI(); this.linkProfile(); }
-        else if (!this.user) this.refreshUI();
-      });
+        if (u) {
+          this.user = u;
+          this.refreshUI();
+          if (this.acctSigned()) {
+            this.prog('sync');
+            await this.linkProfile();
+            this.applyName();
+            this.prog('done', 'PROFILE SYNCED');
+          } else {
+            this.linkProfile();   // silent guest UUID — keep the row fresh, no fanfare
+            this.applyName();
+            this.prog('done', 'CONNECTED — GUEST MODE');
+          }
+        } else if (!this.user) {
+          this.refreshUI();
+          this.prog('done', 'CONNECTED — GUEST MODE');
+        }
+      }).catch(() => { this.prog('fail', 'CONNECT FAILED'); });
       this.sb.auth.onAuthStateChange((ev, session) => {
         this.user = (session && session.user) || null;
-        if (this.user && ev === 'SIGNED_IN') this.linkProfile();
+        if (this.user && ev === 'SIGNED_IN') {
+          if (this.acctSigned()) {   // real account sign-in — run the visible sync stages
+            this.prog('sync');
+            this.linkProfile().then(() => { this.applyName(); this.refreshUI(); this.prog('done', 'PROFILE SYNCED'); });
+          } else {
+            this.linkProfile();      // silent guest UUID — no progress-bar fanfare
+          }
+        }
         this.refreshUI();
       });
       // WEBSOCKET SYNC (Supabase Realtime): profile/save changes mirror to
@@ -21384,7 +21601,7 @@ const Cloud = {
           if (this.user && payload.new && payload.new.id === this.user.id) this.applyRemote(payload.new);
         })
         .subscribe();
-    } catch (e) { console.warn('[cloud]', e && e.message); }
+    } catch (e) { console.warn('[cloud]', e && e.message); this.prog('fail', 'CONNECT FAILED'); }
   },
   async linkProfile() {
     if (!this.sb || !this.user) return;
@@ -21397,9 +21614,9 @@ const Cloud = {
         language: I18N.lang,
         updated_at: new Date().toISOString(),
       };
-      // never null out a name the account already earned on another device
-      const nm = this.profileName();
-      if (nm) row.name = nm;
+      // account usernames only — random guest starter names never reach the profile
+      const acct = (this.user.user_metadata && this.user.user_metadata.username) || this._storedUsername();
+      if (acct) row.username = acct;
       await this.sb.from('Profiles').upsert(row, { onConflict: 'id' });
     } catch (e) { console.warn('[cloud] profile link failed — create the Profiles table (UPLOAD GUIDE)', e && e.message); }
   },
@@ -21419,6 +21636,7 @@ const Cloud = {
   },
   async syncSave() {
     if (!this.sb || !this.user) { if (typeof UI !== 'undefined' && UI.toast) UI.toast('Sign in to sync your save', 1800); return; }
+    this.prog('sync');
     const local = this.collectLocal();
     try {
       const { data, error } = await this.sb.from('Profiles').select('save, updated_at').eq('id', this.user.id).maybeSingle();
@@ -21429,14 +21647,17 @@ const Cloud = {
       if (cloud && (!localTs || new Date(cloudTs) > new Date(localTs))) {
         try { localStorage.setItem('elemental.save.backup.' + Date.now(), JSON.stringify(local)); } catch (e) {}
         this.adoptRemote(cloud);
+        this.prog('done', 'SAVE RESTORED');
         if (typeof UI !== 'undefined' && UI.toast) UI.toast('Cloud save restored (local kept as backup)', 2000);
       } else if (local) {
         const save = { ...local, updated_at: new Date().toISOString() };
         try { localStorage.setItem('elemental.save.ts', save.updated_at); } catch (e) {}
         await this.sb.from('Profiles').upsert({ id: this.user.id, save, updated_at: save.updated_at }, { onConflict: 'id' });
+        this.prog('done', 'SAVE SYNCED');
         if (typeof UI !== 'undefined' && UI.toast) UI.toast('Save pushed to the cloud', 1600);
-      }
+      } else { this.prog('done'); }
     } catch (e) {
+      this.prog('fail', 'SYNC FAILED');
       if (typeof UI !== 'undefined' && UI.toast) UI.toast('Cloud sync unavailable — create the Profiles table (see the guide)', 2400);
       console.warn('[cloud] sync', e && e.message);
     }
@@ -21451,7 +21672,6 @@ const Cloud = {
     } catch (e) {}
   },
   applyRemote(row) { if (row && row.save) this.adoptRemote(row.save); },
-  // ── v5.1: the SETTINGS profile panel is the single source of account truth ──
   guestId() {
     try {
       let id = localStorage.getItem('elemental.guestId');
@@ -21459,99 +21679,327 @@ const Cloud = {
       return id;
     } catch (e) { return 'G-LOCAL'; }
   },
-  profileName() {
-    let v = '';
-    try { v = localStorage.getItem('elemental.profname') || ''; } catch (e) {}
-    if (!v && Game.mpCfg && Game.mpCfg.name) v = Game.mpCfg.name;
-    const inp = document.getElementById('prof-name');
-    if (!v && inp && inp.value) v = inp.value;
-    return v || null;
+  validUsername(u) {
+    u = String(u || '').trim();
+    if (!/^[A-Za-z0-9_]{3,14}$/.test(u)) return '3–14 characters — letters, numbers and _ only.';
+    const bad = ['fuck','fuk','fck','shit','sh1t','bitch','b1tch','bastard','asshole','arsehole','cunt','dick','cock','pussy','twat','slut','whore','nigger','nigga','faggot','retard','rape','wanker','prick','kys','tramp','skank'];
+    const norm = u.toLowerCase().replace(/0/g,'o').replace(/[1!|]/g,'i').replace(/3/g,'e').replace(/[4@]/g,'a').replace(/[5$]/g,'s').replace(/7/g,'t').replace(/9/g,'g').replace(/(.)\1{1,}/g, '$1');
+    if (bad.some((w) => norm.includes(w))) return 'That name is not allowed — pick another.';
+    return null;
+  },
+  setMsg(t, bad) {
+    const el = document.getElementById('acct-msg');
+    if (el) { el.textContent = t; el.classList.toggle('bad', !!bad); }
+  },
+  // ── ACCOUNT SCREEN — two states: guest (Sign Up / Log In) · linked (details) ──
+  setAcctTab(which) {
+    const su = document.getElementById('acct-signup');
+    const li = document.getElementById('acct-login');
+    const tSu = document.getElementById('btn-tab-signup');
+    const tLi = document.getElementById('btn-tab-login');
+    const suOn = which !== 'login';
+    if (su) su.classList.toggle('hidden', !suOn);
+    if (li) li.classList.toggle('hidden', suOn);
+    if (tSu) tSu.classList.toggle('sel', suOn);
+    if (tLi) tLi.classList.toggle('sel', !suOn);
+    const f = suOn ? document.getElementById('su-username') : document.getElementById('li-username');
+    const scr = document.getElementById('account');
+    if (f && scr && !scr.classList.contains('hidden')) setTimeout(() => { try { f.focus(); } catch (e) {} }, 60);
+  },
+  renderAccount() {
+    const signed = this.acctSigned() && !!this.sb;
+    const guestView = document.getElementById('acct-guest-view');
+    const linkedView = document.getElementById('acct-linked');
+    if (guestView) guestView.classList.toggle('hidden', signed);
+    if (linkedView) linkedView.classList.toggle('hidden', !signed);
+    if (!signed) {
+      this.setMsg(this.sb ? 'Guest mode — create a profile or log in to sync your progress everywhere.' : 'Account server unavailable right now — guests play locally.');
+      if (this.sb) this.setAcctTab('signup');
+      return;
+    }
+    const meta = (this.user && this.user.user_metadata) || {};
+    const nameV = document.getElementById('acct-name-v');
+    if (nameV) nameV.textContent = meta.username || '—';
+    const email = String((this.user && this.user.email) || '');
+    const real = !!email && !email.endsWith('@game.local');   // PRIVACY: the raw UUID is never displayed anywhere
+    const emailV = document.getElementById('acct-email-v');
+    if (emailV) { emailV.textContent = real ? ('LINKED · ' + email) : 'NOT LINKED'; emailV.classList.toggle('muted', !real); }
+    const syncV = document.getElementById('acct-sync-v');
+    if (syncV) syncV.textContent = 'LIVE · REALTIME';
+    const coolEl = document.getElementById('acct-cool');
+    if (coolEl) coolEl.textContent = this.coolText();
+    this.setMsg('Signed in — your username is your in-game name everywhere.');
+    const tr = document.getElementById('acct-transfer');
+    if (tr && real) tr.classList.add('hidden');
   },
   refreshUI() {
     const st = document.getElementById('prof-status');
     const stTx = document.getElementById('prof-status-text');
     const chip = document.getElementById('account-chip-label');
     const chipBox = document.getElementById('menu-account-chip');
-    const emailEl = document.getElementById('prof-email');
-    const idEl = document.getElementById('prof-id');
-    const nameIn = document.getElementById('prof-name');
-    const form = document.getElementById('auth-form');
-    const ok = document.getElementById('auth-ok');
-    const signed = !!this.user;
+    const signed = this.acctSigned();
     if (st) st.classList.toggle('in', signed);
     if (stTx) stTx.textContent = signed ? 'SIGNED IN' : 'GUEST — NOT SIGNED IN';
     if (chip) chip.textContent = signed ? 'SIGNED IN' : 'GUEST';
     if (chipBox) chipBox.classList.toggle('guest', !signed);
-    if (emailEl) { emailEl.textContent = signed ? (this.user.email || this.user.id) : '—'; emailEl.classList.toggle('muted', !signed); }
-    if (idEl) { const id = signed ? this.user.id : this.guestId(); idEl.textContent = (id.length > 18) ? (id.slice(0, 8) + '…' + id.slice(-6)) : id; idEl.title = id; }
-    if (nameIn && document.activeElement !== nameIn && !nameIn.value) nameIn.value = this.profileName() || '';
-    if (form && ok) { form.classList.toggle('hidden', signed); ok.classList.toggle('hidden', !signed); }
+    this.renderAccount();
+    this.applyName();
   },
-  async setName(raw) {
-    const v = String(raw || '').trim();
-    if (!v) { if (typeof UI !== 'undefined' && UI.toast) UI.toast('Enter a name first', 1400); return; }
-    try { localStorage.setItem('elemental.profname', v); } catch (e) {}
-    if (Game.mpCfg) Game.mpCfg.name = v;
-    for (const id of ['mp-name', 'ps-name']) { const el = document.getElementById(id); if (el && el.value !== v) el.value = v; }
-    const chip = document.getElementById('menu-char-chip');
-    if (chip) { const b = chip.querySelector('b'); if (b) b.textContent = v; }
-    if (this.sb && this.user) { try { await this.sb.from('Profiles').upsert({ id: this.user.id, name: v, updated_at: new Date().toISOString() }, { onConflict: 'id' }); } catch (e) { console.warn('[cloud] name upsert', e && e.message); } }
-    if (typeof UI !== 'undefined' && UI.toast) UI.toast('Name saved', 1400);
+  // ── CHANGE COOLDOWNS — tracked per account in Supabase user_metadata ──
+  _D30: 30 * 86400000,
+  coolGet() {
+    const m = (this.user && this.user.user_metadata) || {};
+    const c = m.cool || {};
+    return { username: Number(c.username) || 0, password: Number(c.password) || 0, email: Array.isArray(c.email) ? c.email.map(Number) : [] };
   },
-  copyId() {
-    const idEl = document.getElementById('prof-id');
-    const full = idEl ? (idEl.title || idEl.textContent) : '';
-    const done = () => { if (typeof UI !== 'undefined' && UI.toast) UI.toast('COPIED', 1200); };
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(full).then(done, () => {});
-    else { try { const ta = document.createElement('textarea'); ta.value = full; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); done(); } catch (e) {} }
+  coolWait(kind) {
+    const c = this.coolGet();
+    if (kind === 'email') {
+      const inWin = c.email.filter((t) => t && Date.now() - t < this._D30);
+      if (inWin.length >= 2) return this._D30 - (Date.now() - Math.min(...inWin));
+      const last = inWin.length ? Math.max(...inWin) : 0;
+      if (last && Date.now() - last < 12 * 3600000) return 12 * 3600000 - (Date.now() - last);   // ≥12h between link attempts
+      return null;
+    }
+    const t = c[kind];
+    if (t && Date.now() - t < this._D30) return this._D30 - (Date.now() - t);
+    return null;
   },
+  fmtWait(ms) { const d = Math.ceil(ms / 86400000); return d + (d === 1 ? ' day' : ' days'); },
+  async coolSet(kind) {
+    const c = this.coolGet();
+    if (kind === 'email') c.email.push(Date.now());
+    else c[kind] = Date.now();
+    try { await this.sb.auth.updateUser({ data: { cool: c } }); } catch (e) {}
+    const coolEl = document.getElementById('acct-cool');
+    if (coolEl) coolEl.textContent = this.coolText();
+  },
+  coolText() {
+    const base = 'Username & password: 1 change per 30 days · recovery email: 2 per 30 days.';
+    const parts = [];
+    const wu = this.coolWait('username'), wp = this.coolWait('password'), we = this.coolWait('email');
+    if (wu) parts.push('username ' + this.fmtWait(wu) + ' left');
+    if (wp) parts.push('password ' + this.fmtWait(wp) + ' left');
+    if (we) parts.push('email ' + this.fmtWait(we) + ' left');
+    return base + (parts.length ? ' Next change — ' + parts.join(' · ') : '');
+  },
+  // ── AUTH — username sign-up / log-in wired to the live progress bar ──
   async auth(mode) {
-    if (!this.sb) { if (typeof UI !== 'undefined' && UI.toast) UI.toast('Cloud accounts unavailable right now', 2000); return; }
+    // mode: 'signup' (username + password + confirm) | 'login' (username + password)
+    if (!this.sb) { if (typeof UI !== 'undefined' && UI.toast) UI.toast('Cloud accounts unavailable right now', 2000); this.setMsg('Account server unavailable right now.', true); return; }
     if (this._authBusy) return;   // double-clicks must not burn the auth rate limit
-    const emailEl = document.getElementById('auth-email');
-    const passEl = document.getElementById('auth-pass');
-    const st = document.getElementById('auth-status');
-    const email = emailEl && emailEl.value ? emailEl.value.trim() : '';
-    const pass = passEl && passEl.value ? passEl.value : '';
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { if (st) st.textContent = 'Enter a valid email address.'; return; }
-    if (pass.length < 6) { if (st) st.textContent = 'Password needs at least 6 characters.'; return; }
+    const isUp = mode === 'signup';
+    const uEl = document.getElementById(isUp ? 'su-username' : 'li-username');
+    const pEl = document.getElementById(isUp ? 'su-pass' : 'li-pass');
+    const p2El = document.getElementById('su-pass2');
+    const username = uEl && uEl.value ? uEl.value.trim() : '';
+    const pass = pEl && pEl.value ? pEl.value : '';
+    this.prog('connect');
+    if (isUp) {
+      const bad = this.validUsername(username);
+      if (bad) { this.setMsg(bad, true); this.prog('fail', 'CHECK INPUT'); return; }
+      if (pass.length < 6) { this.setMsg('Password needs at least 6 characters.', true); this.prog('fail', 'CHECK INPUT'); return; }
+      if (p2El && p2El.value !== pass) { this.setMsg('Passwords do not match — type the same password twice.', true); this.prog('fail', 'CHECK INPUT'); return; }
+    } else {
+      if (!username) { this.setMsg('Enter your username to log in.', true); this.prog('fail', 'CHECK INPUT'); return; }
+      if (!pass) { this.setMsg('Enter your password.', true); this.prog('fail', 'CHECK INPUT'); return; }
+    }
     this._authBusy = true;
-    const btns = ['btn-auth-login', 'btn-auth-signup'].map((id) => document.getElementById(id)).filter(Boolean);
+    const btns = [isUp ? 'btn-signup-do' : 'btn-login-do'].map((id) => document.getElementById(id)).filter(Boolean);
     btns.forEach((b) => { b.disabled = true; b.classList.add('busy'); });
-    if (st) st.textContent = mode === 'signup' ? 'Creating your account…' : 'Signing in…';
+    this.setMsg(isUp ? 'Creating your account…' : 'Signing in…');
     try {
-      const res = mode === 'signup'
-        ? await this.sb.auth.signUp({ email, password: pass })
-        : await this.sb.auth.signInWithPassword({ email, password: pass });
-      if (res && res.error) {
-        const msg = String(res.error.message || '');
-        if (st) st.textContent = /invalid login/i.test(msg) ? 'Wrong email or password — try again.'
-          : /already registered/i.test(msg) ? 'That email already has an account — use SIGN IN instead.'
-          : /rate limit|too many/i.test(msg) ? 'Too many attempts — wait a minute and try again.'
-          : /email not confirmed/i.test(msg) ? 'Confirm your email first — check your inbox (and spam).'
-          : msg;
-        return;
+      let res = null;
+      if (isUp) {
+        this.prog('auth');
+        // the anonymous guest session upgrades in place — progress carries over
+        res = await this.sb.auth.signUp({ email: this.synthEmail(username), password: pass, options: { data: { username } } });
+        if (res && res.error) throw res.error;
+        if (!(res && res.data && res.data.session)) {
+          // auto-confirm is off — try an immediate sign-in before giving up
+          const retry = await this.sb.auth.signInWithPassword({ email: this.synthEmail(username), password: pass }).catch((e2) => e2);
+          if (retry && retry.error) {
+            const m2 = String((retry.error && retry.error.message) || '');
+            throw new Error(/email not confirmed/i.test(m2)
+              ? 'This game host requires email confirmation — sign-up cannot finish without it.'
+              : 'That username is taken — if it is yours, use LOG IN with your password.');
+          }
+          res = retry;
+        }
+      } else {
+        this.prog('auth');
+        if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(username)) {
+          // linked a recovery email on another device? sign in with it directly
+          res = await this.sb.auth.signInWithPassword({ email: username.toLowerCase(), password: pass });
+          if (res && res.error) throw res.error;
+        } else {
+          res = await this.sb.auth.signInWithPassword({ email: this.synthEmail(username), password: pass });
+          if (res && res.error) {
+            const rem = (() => { try { return localStorage.getItem('elemental.acctEmail'); } catch (e) { return null; } })();
+            if (rem && rem !== this.synthEmail(username)) {
+              const r3 = await this.sb.auth.signInWithPassword({ email: rem, password: pass }).catch((e3) => e3);
+              if (r3 && !r3.error) res = r3;
+            }
+          }
+          if (res && res.error) throw res.error;
+        }
       }
-      if (mode === 'signup' && res.data && res.data.user && Array.isArray(res.data.user.identities) && res.data.user.identities.length === 0) {
-        if (st) st.textContent = 'That email already has an account — use SIGN IN instead.';
-        return;
-      }
-      if (st) st.textContent = mode === 'signup'
-        ? ((res.data && res.data.session) ? 'Account created — you are signed in.' : 'Account created — check your inbox to confirm your email.')
-        : 'Signed in — your profile is live and linked to your bender.';
+      const u = res && res.data && res.data.user;
+      if (u && u.user_metadata && u.user_metadata.username) { try { localStorage.setItem('elemental.username', u.user_metadata.username); } catch (e) {} }
+      this.rememberAcctEmail();
+      this.prog('sync');
+      await this.linkProfile();
+      this.applyName();
       this.refreshUI();
+      this.prog('done', isUp ? 'PROFILE CREATED' : 'SIGNED IN');
+      this.setMsg(isUp ? 'Profile created — ' + ((u.user_metadata && u.user_metadata.username) || username) + ' is now your in-game name everywhere.' : 'Signed in — your username is now your in-game name everywhere.');
     } catch (e) {
-      if (st) st.textContent = /fetch|network/i.test(String((e && e.message) || e)) ? 'Cannot reach the account server — check your connection.' : String((e && e.message) || e);
+      const msg = String((e && e.message) || e);
+      this.prog('fail', /fetch|network/i.test(msg) ? 'CONNECT FAILED' : 'AUTH FAILED');
+      this.setMsg(/already registered|already has an email|user already exists/i.test(msg) ? 'That username already has an account — use LOG IN instead.'
+        : /invalid login|invalid credentials/i.test(msg) ? 'Wrong username or password — try again.'
+        : /rate limit|too many/i.test(msg) ? 'Too many attempts — wait a minute and try again.'
+        : /email not confirmed/i.test(msg) ? 'This game host requires email confirmation — sign-up cannot finish without it.'
+        : /fetch|network/i.test(msg) ? 'Cannot reach the account server — check your connection.'
+        : msg, true);
     } finally {
       this._authBusy = false;
       btns.forEach((b) => { b.disabled = false; b.classList.remove('busy'); });
     }
   },
-  async signOut() { if (this.sb) { try { await this.sb.auth.signOut(); } catch (e) {} this.user = null; this.refreshUI(); } },
+  async signOut() {
+    if (!this.sb) return;
+    this.prog('connect', 'SIGNING OUT…');
+    try { await this.sb.auth.signOut(); } catch (e) {}
+    this.user = null;
+    try { localStorage.removeItem('elemental.username'); } catch (e) {}
+    try { localStorage.removeItem('elemental.acctEmail'); } catch (e) {}
+    this.refreshUI();
+    this.prog('done', 'SIGNED OUT');
+    if (typeof UI !== 'undefined' && UI.toast) UI.toast('Signed out — back to guest mode', 1600);
+  },
+  // ── LINKED-ACCOUNT CHANGES (cooldown-gated, progress-bar aware) ──
+  async changeUsername() {
+    if (!this.sb || !this.user) return;
+    const inp = document.getElementById('acct-username');
+    const next = inp ? inp.value.trim() : '';
+    const bad = this.validUsername(next);
+    if (bad) { this.setMsg(bad, true); return; }
+    const wait = this.coolWait('username');
+    if (wait) { this.setMsg('Username can change again in ' + this.fmtWait(wait) + '.', true); return; }
+    const cur = (this.user.user_metadata && this.user.user_metadata.username) || '';
+    if (next === cur) { this.setMsg('That is already your username.', true); return; }
+    if (this._acctBusy) return;
+    this._acctBusy = true;
+    this.prog('sync', 'CHANGING USERNAME…');
+    try {
+      // the login address follows the username (username@game.local). Hosts
+      // with secure email change ON require confirming the new address first —
+      // detect that and stop cleanly instead of half-applying the change.
+      const r1 = await this.sb.auth.updateUser({ email: this.synthEmail(next) });
+      if (r1 && r1.error) { this.setMsg('Cannot change username: ' + r1.error.message, true); this.prog('fail', 'CHANGE FAILED'); return; }
+      const user1 = r1 && r1.user;
+      if (user1 && String(user1.email || '').toLowerCase() !== this.synthEmail(next)) {
+        this.setMsg('This game host requires confirming the new address before a username change — username changes are not possible right now.', true);
+        this.prog('fail', 'CHANGE PENDING');
+        return;
+      }
+      await this.sb.auth.updateUser({ data: { username: next } });
+      await this.coolSet('username');
+      try { localStorage.setItem('elemental.username', next); } catch (e) {}
+      if (inp) inp.value = '';
+      this.prog('sync');
+      await this.linkProfile();
+      this.applyName();
+      this.refreshUI();
+      this.prog('done', 'USERNAME CHANGED');
+      this.setMsg('Username changed — ' + next + ' is now your in-game name.');
+    } catch (e) {
+      this.prog('fail', 'CHANGE FAILED');
+      this.setMsg(String((e && e.message) || e), true);
+    } finally { this._acctBusy = false; }
+  },
+  async changePassword() {
+    if (!this.sb || !this.user) return;
+    const inp = document.getElementById('acct-pass');
+    const p = inp ? inp.value : '';
+    if (p.length < 6) { this.setMsg('Password needs at least 6 characters.', true); return; }
+    const wait = this.coolWait('password');
+    if (wait) { this.setMsg('Password can change again in ' + this.fmtWait(wait) + '.', true); return; }
+    if (this._acctBusy) return;
+    this._acctBusy = true;
+    this.prog('sync', 'CHANGING PASSWORD…');
+    try {
+      const r = await this.sb.auth.updateUser({ password: p });
+      if (r && r.error) { this.setMsg('Cannot change password: ' + r.error.message, true); this.prog('fail', 'CHANGE FAILED'); return; }
+      await this.coolSet('password');
+      if (inp) inp.value = '';
+      this.prog('done', 'PASSWORD CHANGED');
+      this.setMsg('Password changed.');
+    } catch (e) {
+      this.prog('fail', 'CHANGE FAILED');
+      this.setMsg(String((e && e.message) || e), true);
+    } finally { this._acctBusy = false; }
+  },
+  async linkEmail() {
+    if (!this.sb || !this.user) return;
+    const inp = document.getElementById('acct-email');
+    const email = inp ? inp.value.trim() : '';
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { this.setMsg('Enter a valid email address.', true); return; }
+    const wait = this.coolWait('email');
+    if (wait) { this.setMsg('Recovery email can be changed again in ' + this.fmtWait(wait) + '.', true); return; }
+    if (String(this.user.email || '').toLowerCase() === email.toLowerCase()) { this.setMsg('That email is already linked.', true); return; }
+    if (this._acctBusy) return;
+    this._acctBusy = true;
+    this.prog('sync', 'SENDING CODE…');
+    try {
+      const r = await this.sb.auth.updateUser({ email });
+      if (r && r.error) { this.setMsg('Cannot link email: ' + r.error.message, true); this.prog('fail', 'LINK FAILED'); return; }
+      this.prog('done', 'CODE SENT');
+      const tr = document.getElementById('acct-transfer');
+      const tm = document.getElementById('acct-transfer-msg');
+      if (tr) tr.classList.remove('hidden');
+      if (tm) tm.textContent = 'A 6-digit code was sent to ' + email + ' — enter it below to finish linking. No code in the mail? Open the confirmation link in that email instead, then reopen ACCOUNT.';
+      this.setMsg('Verification code sent to ' + email + '.');
+      setTimeout(() => { const c = document.getElementById('acct-code'); if (c) c.focus(); }, 60);
+    } catch (e) {
+      this.prog('fail', 'LINK FAILED');
+      this.setMsg(String((e && e.message) || e), true);
+    } finally { this._acctBusy = false; }
+  },
+  async verifyEmailCode() {
+    if (!this.sb || !this.user) return;
+    const inp = document.getElementById('acct-email');
+    const codeEl = document.getElementById('acct-code');
+    const email = inp ? inp.value.trim() : '';
+    const code = codeEl ? codeEl.value.trim() : '';
+    if (!/^\d{6}$/.test(code)) { this.setMsg('Enter the 6-digit code from your email.', true); return; }
+    if (this._acctBusy) return;
+    this._acctBusy = true;
+    this.prog('sync', 'VERIFYING…');
+    try {
+      const r = await this.sb.auth.verifyOtp({ email, token: code, type: 'email_change' });
+      if (r && r.error) { this.setMsg('Verification failed: ' + r.error.message, true); this.prog('fail', 'VERIFY FAILED'); return; }
+      await this.coolSet('email');
+      this.rememberAcctEmail();
+      try { await this.sb.auth.updateUser({ data: { recovery_email: email } }); } catch (e) {}
+      const tr = document.getElementById('acct-transfer');
+      if (tr) tr.classList.add('hidden');
+      if (codeEl) codeEl.value = '';
+      this.prog('sync');
+      await this.linkProfile();
+      this.refreshUI();
+      this.prog('done', 'EMAIL LINKED');
+      this.setMsg('Recovery email linked — you can now sign in with it on any device.');
+    } catch (e) {
+      this.prog('fail', 'VERIFY FAILED');
+      this.setMsg(String((e && e.message) || e), true);
+    } finally { this._acctBusy = false; }
+  },
 };
 
-// language grids (LANGUAGE screen + SETTINGS) · settings profile wiring (v5.1)
-// ALL sign-in / create-profile / save-sync lives in SETTINGS now.
+// language grids (LANGUAGE screen + SETTINGS) · ACCOUNT screen wiring (v6.1)
+// sign-up / log-in / account details / recovery email all live in ACCOUNT now.
 (() => {
   const buildLangs = (gridId) => {
     const grid = document.getElementById(gridId);
@@ -21567,23 +22015,35 @@ const Cloud = {
   };
   const wire = () => {
     const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
-    // v5.2: the old menu LANGUAGE button (+ its screen) is gone — the Settings
-    // language grid (set-lang-grid) is the one and only language picker now
-    // the menu account chip opens SETTINGS — the profile lives there
-    on('menu-account-chip', () => { try { SFX.uiClick(); } catch (e) {} Cloud.refreshUI(); if (typeof UI !== 'undefined') { UI._settingsFrom = 'menu'; UI.showScreen('settings'); renderAssetCredits(); } });
-    on('btn-auth-login', () => Cloud.auth('login'));
-    on('btn-auth-signup', () => Cloud.auth('signup'));
-    on('btn-auth-logout', () => Cloud.signOut());
-    on('btn-auth-sync', () => Cloud.syncSave());
-    // Enter in the email/password fields signs in — no mouse needed
-    for (const id of ['auth-email', 'auth-pass']) {
-      const el = document.getElementById(id);
-      if (el) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); Cloud.auth('login'); } });
-    }
-    on('btn-prof-name', () => { const el = document.getElementById('prof-name'); if (el) Cloud.setName(el.value); });
-    on('prof-id', () => Cloud.copyId());
-    const nameIn = document.getElementById('prof-name');
-    if (nameIn) nameIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); Cloud.setName(nameIn.value); } });
+    // the menu account chip opens the dedicated ACCOUNT screen directly
+    on('menu-account-chip', () => { try { SFX.uiClick(); } catch (e) {} Cloud.refreshUI(); if (typeof UI !== 'undefined') { UI._accountFrom = 'menu'; UI.showScreen('account'); } });
+    // ACCOUNT button inside the Profile (SETTINGS) screen
+    on('btn-account-open', () => { try { SFX.uiClick(); } catch (e) {} Cloud.refreshUI(); if (typeof UI !== 'undefined') { UI._accountFrom = 'settings'; UI.showScreen('account'); } });
+    on('btn-account-close', () => { try { SFX.uiClick(); } catch (e) {} Cloud.refreshUI(); if (typeof UI !== 'undefined') UI.showScreen(UI._accountFrom === 'settings' ? 'settings' : 'menu'); });
+    // State A — guest tabs: SIGN UP / LOG IN sub-menus
+    on('btn-tab-signup', () => { try { SFX.uiClick(); } catch (e) {} Cloud.setAcctTab('signup'); });
+    on('btn-tab-login', () => { try { SFX.uiClick(); } catch (e) {} Cloud.setAcctTab('login'); });
+    // auth actions
+    on('btn-signup-do', () => Cloud.auth('signup'));
+    on('btn-login-do', () => Cloud.auth('login'));
+    // State B — linked account actions
+    on('btn-acct-username', () => Cloud.changeUsername());
+    on('btn-acct-pass', () => Cloud.changePassword());
+    on('btn-acct-email', () => Cloud.linkEmail());
+    on('btn-acct-verify', () => Cloud.verifyEmailCode());
+    on('btn-acct-sync', () => Cloud.syncSave());
+    on('btn-acct-signout', () => Cloud.signOut());
+    // Enter submits — no mouse needed (username → password → submit)
+    const enter = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fn(); } }); };
+    enter('su-username', () => { const p = document.getElementById('su-pass'); if (p) p.focus(); });
+    enter('su-pass', () => { const p = document.getElementById('su-pass2'); if (p) p.focus(); });
+    enter('su-pass2', () => Cloud.auth('signup'));
+    enter('li-username', () => { const p = document.getElementById('li-pass'); if (p) p.focus(); });
+    enter('li-pass', () => Cloud.auth('login'));
+    enter('acct-username', () => Cloud.changeUsername());
+    enter('acct-pass', () => Cloud.changePassword());
+    enter('acct-email', () => Cloud.linkEmail());
+    enter('acct-code', () => Cloud.verifyEmailCode());
   };
   Cloud.init();
   wire();
