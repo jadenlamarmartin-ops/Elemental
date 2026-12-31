@@ -955,17 +955,18 @@ body.touch .hud-abilities { display: none !important; }
       <div class="prof-row"><span>Account status</span><span id="prof-status" class="prof-pill"><span class="dotp"></span><span id="prof-status-text">GUEST — NOT SIGNED IN</span></span></div>
       <div class="prof-row">
         <div class="prof-kv"><span class="prof-k">EMAIL</span><span class="prof-v muted" id="prof-email">—</span></div>
-        <div class="prof-kv"><span class="prof-k">PLAYER ID</span><span class="prof-v muted" id="prof-id" title="TAP TO COPY">—</span></div>
+        <div class="prof-kv hidden" id="prof-id-row"><span class="prof-k">PLAYERNAME</span><span class="prof-v" id="prof-id">—</span></div>
       </div>
       <div class="form-row"><label>Player name</label><input id="prof-name" maxlength="14" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="words" enterkeyhint="done"></div>
       <div class="mp-actions"><button id="btn-prof-name" class="mbtn">SAVE NAME</button></div>
       <div id="auth-form">
-        <div class="form-row"><label>Email</label><input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com" spellcheck="false"></div>
+        <div class="form-row"><label>Username</label><input id="auth-username" maxlength="14" autocomplete="username" placeholder="3–14 letters, numbers, _" spellcheck="false" autocorrect="off" autocapitalize="off"></div>
         <div class="form-row"><label>Password</label><input id="auth-pass" type="password" autocomplete="current-password" placeholder="minimum 6 characters"></div>
         <div class="mp-actions">
           <button id="btn-auth-login" class="mbtn primary">LOG IN</button>
           <button id="btn-auth-signup" class="mbtn">CREATE PROFILE</button>
         </div>
+        <div class="hint-line">CREATE PROFILE upgrades this guest — all progress, settings and characters stay with you. A recovery email can be linked later in ACCOUNT.</div>
       </div>
       <div id="auth-ok" class="hidden">
         <div class="mp-actions">
@@ -974,6 +975,18 @@ body.touch .hud-abilities { display: none !important; }
         </div>
       </div>
       <div class="hint-line" id="auth-status">Sign in to sync your profile and save across devices — guests play locally.</div>
+      <div class="set-sec" id="acct-sec">ACCOUNT</div>
+      <div id="acct-guest" class="hint-line">Create a Username above (CREATE PROFILE) to unlock account management — your guest progress carries over automatically.</div>
+      <div id="acct-user" class="hidden">
+        <div class="form-row"><label>Username</label><div class="mp-actions" style="gap:0.5rem"><input id="acct-username" maxlength="14" spellcheck="false" autocorrect="off" autocapitalize="off" style="flex:1"><button id="btn-acct-username" class="mbtn">CHANGE</button></div></div>
+        <div class="form-row"><label>New password</label><div class="mp-actions" style="gap:0.5rem"><input id="acct-pass" type="password" autocomplete="new-password" placeholder="minimum 6 characters" style="flex:1"><button id="btn-acct-pass" class="mbtn">CHANGE</button></div></div>
+        <div class="form-row"><label>Recovery email</label><div class="mp-actions" style="gap:0.5rem"><input id="acct-email" type="email" autocomplete="email" placeholder="you@example.com" spellcheck="false" style="flex:1"><button id="btn-acct-email" class="mbtn">LINK</button></div></div>
+        <div id="acct-transfer" class="hidden">
+          <div class="hint-line" id="acct-transfer-msg"></div>
+          <div class="form-row"><label>Verification code</label><div class="mp-actions" style="gap:0.5rem"><input id="acct-code" inputmode="numeric" maxlength="6" placeholder="6-digit code" style="flex:1"><button id="btn-acct-verify" class="mbtn primary">VERIFY</button></div></div>
+        </div>
+        <div class="hint-line" id="acct-status">Username and password can change once every 30 days · recovery email twice per 30 days.</div>
+      </div>
       <div class="set-sec">PREFERENCES</div>
       <div class="form-row"><label>Camera sensitivity</label><input type="range" id="set-sens" min="0.3" max="2.5" step="0.1" value="1"></div>
       <div class="form-row"><label>Volume</label><input type="range" id="set-vol" min="0" max="1" step="0.05" value="0.8"></div>
@@ -7389,6 +7402,11 @@ const VFX = {
     this._drawIcon(rec);
     return rec;
   },
+  setPlateElem(rec, elem) {   // live element sync for an already-built nameplate
+    if (!rec || !elem || rec.elem === elem) return;
+    rec.elem = elem;
+    this._drawIcon(rec);
+  },
   _drawPlate(rec) {   // the NAME (above the head)
     const ctx = rec.nameS.cv.getContext('2d');
     ctx.clearRect(0, 0, 256, 64);
@@ -13666,6 +13684,7 @@ class Entity {
 
   // ---------- damage ----------
   applyDamage(amount, fromId, kind, fromPos) {
+    if (!this.alive) return;   // CORPSE IMMUNITY: a downed body takes no damage and can never re-die
     if (!this.alive) return;
     amount = Math.max(0, Math.min(200, +amount || 0));   // NaN / negative / absurd firewall
     if (amount <= 0 && kind !== 'dizzy') return;
@@ -13806,6 +13825,7 @@ class Entity {
   }
 
   die(fromId) {
+    if (!this.alive) return;   // already down — the death clip must never replay
     this.alive = false;
     // a dying bender's flames go OUT with them — the burn flag must never ride
     // into the next round's snapshots (the corpse burned and the next-round
@@ -13877,6 +13897,40 @@ class Entity {
     if (this.kind === 'dummy') this.respawnT = 3;
   }
 
+  playDeathPose() {   // NET replica death: same visual contract as die() — one
+    // random death clip, then the body HOLDS its final lying pose (never idle)
+    if (!this.alive && this._ragDead) return;   // already posed
+    this._ragDead = true;
+    this._ragT = 9999; this._ragAfter = 0;
+    this._streamOn = false; if (typeof VFX !== 'undefined' && VFX.stopStream) VFX.stopStream(this);
+    if (typeof VFX !== 'undefined') { VFX.detachAirLeaves(this); if (this._airShieldVfx) VFX.detachAirShield(this, 'silent'); if (this._frozenVfx) VFX.detachIceBlock(this, false); if (this._stunVfx) VFX.detachStunArcs(this); }
+    this._burnT = 0; this.rBurn = false;
+    if (!this.animator) return;
+    const names = Object.keys(this.animator.actions || {})
+      .filter((n) => /^death_[a-z0-9]+$/.test(n) && this.animator.actions[n]);
+    if (names.length) {
+      const pick = names[(Math.random() * names.length) | 0];
+      this.setState('ko', true);
+      this.animator.play(pick, { fade: 0.14, restart: true, loop: THREE.LoopOnce || 2200 });
+      this._deathEnd = String(pick).replace(/_[0-9]+$/, '') + '_end';
+      this._deathHeld = true;
+    } else if (this.animator.actions['ragdoll']) {
+      this.setState('ko', true);
+      this.animator.play('ragdoll', { fade: 0.16, restart: true, loop: THREE.LoopOnce || 2200 });
+      this._deathHeld = true;
+    } else {
+      this._deathHeld = false;   // no death clips available: freeze the last pose instead of idling
+      if (this.animator.mixer) this.animator.mixer.timeScale = 0;
+    }
+  }
+  reviveFromNet() {   // NET replica respawn: stand the body back up cleanly
+    this._ragDead = false; this._ragT = 0; this._ragAfter = 0; this._deathHeld = false; this._deathEnd = null;
+    if (this.animator) {
+      if (this.animator.mixer) this.animator.mixer.timeScale = 1;
+      this.animator.hardReset('idle');
+    }
+    if (this.char && this.char.model) { this.char.model.rotation.x = 0; this.char.model.rotation.z = 0; this.char.model.position.y = 0; }
+  }
   respawn(x, z, yaw) {
     this.hp = this.hpMax; this.chi = this.chiMax; this.stam = this.stamMax;
     this.alive = true; this.koT = 0;
@@ -14623,6 +14677,7 @@ class Entity {
     // GROUND + ROOFS: the floor is y=0, and any object footprint under the
     // feet whose top is at/below the body CATCHES the landing — cars, the
     // fountain rim, and (with flight) every building roof stand-able
+    if (!isFinite(this.pos.y) || !isFinite(this.pos.x) || !isFinite(this.pos.z)) { this.pos.set(0, 0.2, 0); this.vel.set(0, 0, 0); }   // a poisoned coordinate must never fall through the world
     let gY = 0;
     // v6.0 OPEN WATER: inside the lake the floor is the sandy bed, not y=0
     const _LK = G.world && G.world.lake;
@@ -14689,7 +14744,7 @@ class Entity {
     clampToBounds(this.pos);
     for (const o of G.world.obstacles) {
       const top = o.h || 3;
-      if (this.pos.y >= top - 0.55) continue;              // at/above the top → over it or standing on it
+      if (this.pos.y >= top - 0.25) continue;              // at/above the top → over it or standing on it (0.25 m step; taller solids collide so bodies never clip their upper half)
       // v5.0 PRE-FRACTURED BUILDING SWAP: hit a building at speed and its
       // facade locally swaps to the damaged version — cracked windows, a torn
       // entry hole, debris, and an impact impulse that stops you dead
@@ -14906,7 +14961,10 @@ class Entity {
     if (isFinite(m.hp)) this.hp = m.hp;          // null/NaN from a corrupt or
     if (isFinite(m.chi)) this.chi = m.chi;       // legacy snapshot never poisons
     if (isFinite(m.stam)) this.stam = m.stam;    // the bars
+    const wasAlive = this.alive;
     this.alive = !!m.alive;
+    if (wasAlive && !this.alive) this.playDeathPose();        // remote corpse: death clip + HOLD the lying pose
+    else if (!wasAlive && this.alive) this.reviveFromNet();   // respawned peer: clean standing reset
     this.rHeld = m.hk || null;
     this.rCharge = m.ch || 1;
     // element stream rides the snapshot's st flag (self-healing: a dropped
@@ -14929,6 +14987,7 @@ class Entity {
     if (m.el && m.el !== this.elem) {
       this.elem = String(m.el);
       if (this._airShieldVfx) { VFX.detachAirShield(this, 'silent'); VFX.attachAirShield(this); }
+      if (this.plate && this.plate.elem !== this.elem) VFX.setPlateElem(this.plate, this.elem);   // the overhead icon follows the body
     }
     // frozen / stunned flags drive the ice block + spark visuals on replicas
     const fzOn = this.alive && !!m.fz;
@@ -18474,6 +18533,8 @@ const Game = {
     if (!e || e.kind !== 'remote' || e.elem === elem) return;
     e.elem = elem;
     if (e._airShieldVfx) { VFX.detachAirShield(e, 'silent'); VFX.attachAirShield(e); }
+    if (e.plate && e.plate.elem !== elem) VFX.setPlateElem(e.plate, elem);   // the overhead icon follows the body
+    (G.remoteElems = G.remoteElems || {})[e.id] = elem;   // last-known element, survives roster loss
   },
 
   onEntityDeath(e, fromId) {
@@ -19665,6 +19726,14 @@ const Game = {
     if (!e || e.local) return;
     if (m.kind === 'flyon' || m.kind === 'flyoff') { Flight.setRemote(e, m.kind === 'flyon'); return; }
     if (this._ghostSince && this._ghostSince[e.id]) { delete this._ghostSince[e.id]; UI.toast(e.name + ' is back', 2200); }
+    if (e.elem === 'fire') {   // 'fire' is also the construction default — verify against known truth before skinning anything
+      const known = (G.remoteElems && G.remoteElems[e.id]) || ((G.match && G.match.roster || []).find((p) => p.id === e.id) || {}).elem;
+      if (known && known !== 'fire') {
+        e.elem = known;
+        if (e._airShieldVfx) { VFX.detachAirShield(e, 'silent'); VFX.attachAirShield(e); }
+        if (e.plate && e.plate.elem !== known) VFX.setPlateElem(e.plate, known);
+      }
+    }
     // corrupt/hostile payload guard: every kind below indexes fixed fields — a
     // malformed message must skip cleanly instead of throwing mid-frame
     const need = (arr) => Array.isArray(arr) && arr.length >= 2;
@@ -20555,11 +20624,12 @@ Object.assign(Entity.prototype, {
     }
   },
   hpRegenTick(dt) {
+    if (!this.alive) { this._hpSecAcc = 0; return; }   // DEATH GATE: regeneration stays OFF from 0 HP until respawn() re-arms it
     this._hpSecAcc = (this._hpSecAcc || 0) + dt;
     if (this._hpSecAcc >= 1) {
       const heal = (1 / CFG.HP_REGEN_TICK) * this._hpSecAcc;    // 2 HP per second — same total
       this._hpSecAcc = 0;
-      if (this.hp > 0 && this.hp < this.hpMax) this.hp = Math.min(this.hpMax, this.hp + heal);
+      if (this.hp > 0 && this.hp < this.hpMax) this.hp = Math.max(0, Math.min(this.hpMax, this.hp + heal));
     }
   },
   drainChi(amount) {
@@ -21367,6 +21437,7 @@ const Cloud = {
     try {
       if (!window.supabase) { console.warn('[cloud] supabase-js failed to load — guest mode'); return; }
       this.sb = window.supabase.createClient(this.url, this.key, { auth: { persistSession: true } });
+      this.sb.auth.signInAnonymously().catch(() => {});   // SILENT GUEST UUID — persisted by persistSession; never shown anywhere
       this.sb.auth.getSession().then(({ data }) => {
         // getSession resolves { session, error } — reading data.user (undefined)
         // used to race onAuthStateChange and flip a restored session to GUEST
@@ -21402,6 +21473,8 @@ const Cloud = {
       // never null out a name the account already earned on another device
       const nm = this.profileName();
       if (nm) row.name = nm;
+      const uname = this.displayName();
+      if (uname && !String(this.user.email || '').endsWith('@game.local')) row.username = uname;   // real usernames only — the synthetic login email is never one
       await this.sb.from('Profiles').upsert(row, { onConflict: 'id' });
     } catch (e) { console.warn('[cloud] profile link failed — create the Profiles table (UPLOAD GUIDE)', e && e.message); }
   },
@@ -21461,6 +21534,19 @@ const Cloud = {
       return id;
     } catch (e) { return 'G-LOCAL'; }
   },
+  displayName() {
+    if (this.user && this.user.user_metadata && this.user.user_metadata.username) return this.user.user_metadata.username;
+    try { const v = localStorage.getItem('elemental.username'); if (v) return v; } catch (e) {}
+    return null;
+  },
+  validUsername(u) {
+    u = String(u || '').trim();
+    if (!/^[A-Za-z0-9_]{3,14}$/.test(u)) return '3–14 characters — letters, numbers and _ only.';
+    const bad = ['fuck','fuk','fck','shit','sh1t','bitch','b1tch','bastard','asshole','arsehole','cunt','dick','cock','pussy','twat','slut','whore','nigger','nigga','faggot','retard','rape','wanker','prick','kys','tramp','skank'];
+    const norm = u.toLowerCase().replace(/0/g,'o').replace(/[1!|]/g,'i').replace(/3/g,'e').replace(/[4@]/g,'a').replace(/[5$]/g,'s').replace(/7/g,'t').replace(/9/g,'g').replace(/(.)\1{1,}/g, '$1');
+    if (bad.some((w) => norm.includes(w))) return 'That name is not allowed — pick another.';
+    return null;
+  },
   profileName() {
     let v = '';
     try { v = localStorage.getItem('elemental.profname') || ''; } catch (e) {}
@@ -21485,7 +21571,11 @@ const Cloud = {
     if (chip) chip.textContent = signed ? 'SIGNED IN' : 'GUEST';
     if (chipBox) chipBox.classList.toggle('guest', !signed);
     if (emailEl) { emailEl.textContent = signed ? (this.user.email || this.user.id) : '—'; emailEl.classList.toggle('muted', !signed); }
-    if (idEl) { const id = signed ? this.user.id : this.guestId(); idEl.textContent = (id.length > 18) ? (id.slice(0, 8) + '…' + id.slice(-6)) : id; idEl.title = id; }
+    if (idEl) { idEl.textContent = signed ? (this.displayName() || 'player') : (this.profileName() || 'guest'); idEl.title = ''; }   // PRIVACY: the raw UUID is never displayed anywhere
+    const acctUser = document.getElementById('acct-user');
+    const acctGuest = document.getElementById('acct-guest');
+    if (acctUser) acctUser.classList.toggle('hidden', !signed);
+    if (acctGuest) acctGuest.classList.toggle('hidden', signed);
     if (nameIn && document.activeElement !== nameIn && !nameIn.value) nameIn.value = this.profileName() || '';
     if (form && ok) { form.classList.toggle('hidden', signed); ok.classList.toggle('hidden', !signed); }
   },
@@ -21500,7 +21590,7 @@ const Cloud = {
     if (this.sb && this.user) { try { await this.sb.from('Profiles').upsert({ id: this.user.id, name: v, updated_at: new Date().toISOString() }, { onConflict: 'id' }); } catch (e) { console.warn('[cloud] name upsert', e && e.message); } }
     if (typeof UI !== 'undefined' && UI.toast) UI.toast('Name saved', 1400);
   },
-  copyId() {
+  copyId() { return;   // PRIVACY: the raw account UUID is never displayed or copied
     const idEl = document.getElementById('prof-id');
     const full = idEl ? (idEl.title || idEl.textContent) : '';
     const done = () => { if (typeof UI !== 'undefined' && UI.toast) UI.toast('COPIED', 1200); };
