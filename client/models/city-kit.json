@@ -1,0 +1,843 @@
+{
+  "parts": {
+    "lamp_single": {
+      "subs": [
+        "lamp_single#0",
+        "lamp_single#1",
+        "lamp_single#2"
+      ],
+      "min": [
+        -1.01,
+        0.0,
+        -0.18
+      ],
+      "max": [
+        1.01,
+        5.99,
+        0.18
+      ],
+      "size": [
+        2.02,
+        5.99,
+        0.36
+      ],
+      "tris": 136,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "lamp_double": {
+      "subs": [
+        "lamp_double#0",
+        "lamp_double#1",
+        "lamp_double#2"
+      ],
+      "min": [
+        -1.65,
+        0.0,
+        -0.2
+      ],
+      "max": [
+        1.65,
+        6.2385,
+        0.2
+      ],
+      "size": [
+        3.3,
+        6.2385,
+        0.4
+      ],
+      "tris": 160,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "lamp_classic": {
+      "subs": [
+        "lamp_classic#0",
+        "lamp_classic#1"
+      ],
+      "min": [
+        -0.1905,
+        0.0,
+        -0.22
+      ],
+      "max": [
+        0.1905,
+        3.69,
+        0.22
+      ],
+      "size": [
+        0.3811,
+        3.69,
+        0.44
+      ],
+      "tris": 96,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "bench": {
+      "subs": [
+        "bench#0",
+        "bench#1"
+      ],
+      "min": [
+        -0.81,
+        0.0,
+        -0.298
+      ],
+      "max": [
+        0.81,
+        0.9323,
+        0.298
+      ],
+      "size": [
+        1.62,
+        0.9323,
+        0.5959
+      ],
+      "tris": 144,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "hydrant": {
+      "subs": [
+        "hydrant#0",
+        "hydrant#1"
+      ],
+      "min": [
+        -0.1427,
+        0.0,
+        -0.155
+      ],
+      "max": [
+        0.1427,
+        0.775,
+        0.155
+      ],
+      "size": [
+        0.2853,
+        0.775,
+        0.31
+      ],
+      "tris": 184,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "trashcan": {
+      "subs": [
+        "trashcan#0",
+        "trashcan#1"
+      ],
+      "min": [
+        -0.24,
+        0.0,
+        -0.24
+      ],
+      "max": [
+        0.24,
+        1.03,
+        0.24
+      ],
+      "size": [
+        0.48,
+        1.03,
+        0.48
+      ],
+      "tris": 180,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "mailbox": {
+      "subs": [
+        "mailbox#0",
+        "mailbox#1"
+      ],
+      "min": [
+        -0.2402,
+        0.0,
+        -0.29
+      ],
+      "max": [
+        0.2402,
+        1.0789,
+        0.29
+      ],
+      "size": [
+        0.4803,
+        1.0789,
+        0.5801
+      ],
+      "tris": 108,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "bollard": {
+      "subs": [
+        "bollard#0",
+        "bollard#1"
+      ],
+      "min": [
+        -0.0856,
+        0.0,
+        -0.09
+      ],
+      "max": [
+        0.0856,
+        0.93,
+        0.09
+      ],
+      "size": [
+        0.1712,
+        0.93,
+        0.18
+      ],
+      "tris": 128,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "bus_stop": {
+      "subs": [
+        "bus_stop#0",
+        "bus_stop#1",
+        "bus_stop#2",
+        "bus_stop#3",
+        "bus_stop#4",
+        "bus_stop#5",
+        "bus_stop#6",
+        "bus_stop#7"
+      ],
+      "min": [
+        -1.79,
+        0.0,
+        -0.8265
+      ],
+      "max": [
+        1.79,
+        2.77,
+        0.8265
+      ],
+      "size": [
+        3.58,
+        2.77,
+        1.653
+      ],
+      "tris": 208,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "traffic_light": {
+      "subs": [
+        "traffic_light#0",
+        "traffic_light#1",
+        "traffic_light#2",
+        "traffic_light#3",
+        "traffic_light#4"
+      ],
+      "min": [
+        -0.1522,
+        0.0,
+        -0.1625
+      ],
+      "max": [
+        0.1522,
+        3.34,
+        0.1625
+      ],
+      "size": [
+        0.3043,
+        3.34,
+        0.3251
+      ],
+      "tris": 192,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "traffic_arm": {
+      "subs": [
+        "traffic_arm#0",
+        "traffic_arm#1",
+        "traffic_arm#2",
+        "traffic_arm#3",
+        "traffic_arm#4",
+        "traffic_arm#5",
+        "traffic_arm#6",
+        "traffic_arm#7"
+      ],
+      "min": [
+        -2.2168,
+        0.0,
+        -0.3025
+      ],
+      "max": [
+        2.2168,
+        5.7148,
+        0.3025
+      ],
+      "size": [
+        4.4337,
+        5.7148,
+        0.6051
+      ],
+      "tris": 380,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "jersey": {
+      "subs": [
+        "jersey#0",
+        "jersey#1"
+      ],
+      "min": [
+        -1.0,
+        0.0,
+        -0.3
+      ],
+      "max": [
+        1.0,
+        0.9,
+        0.3
+      ],
+      "size": [
+        2.0,
+        0.9,
+        0.6
+      ],
+      "tris": 60,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "cone": {
+      "subs": [
+        "cone#0",
+        "cone#1"
+      ],
+      "min": [
+        -0.19,
+        0.0,
+        -0.19
+      ],
+      "max": [
+        0.19,
+        0.68,
+        0.19
+      ],
+      "size": [
+        0.38,
+        0.68,
+        0.38
+      ],
+      "tris": 84,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "guard_fence": {
+      "subs": [
+        "guard_fence"
+      ],
+      "min": [
+        -0.98,
+        0.0,
+        -0.025
+      ],
+      "max": [
+        0.98,
+        1.0,
+        0.025
+      ],
+      "size": [
+        1.96,
+        1.0,
+        0.05
+      ],
+      "tris": 288,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "dumpster": {
+      "subs": [
+        "dumpster#0",
+        "dumpster#1",
+        "dumpster#2"
+      ],
+      "min": [
+        -0.96,
+        0.0,
+        -0.5613
+      ],
+      "max": [
+        0.96,
+        1.308,
+        0.5613
+      ],
+      "size": [
+        1.92,
+        1.308,
+        1.1226
+      ],
+      "tris": 172,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "bike_rack": {
+      "subs": [
+        "bike_rack#0",
+        "bike_rack#1",
+        "bike_rack#2",
+        "bike_rack#3",
+        "bike_rack#4"
+      ],
+      "min": [
+        -0.9,
+        0.0,
+        -0.8
+      ],
+      "max": [
+        0.9,
+        0.8942,
+        0.8
+      ],
+      "size": [
+        1.8,
+        0.8942,
+        1.6
+      ],
+      "tris": 600,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "newsstand": {
+      "subs": [
+        "newsstand#0",
+        "newsstand#1",
+        "newsstand#2",
+        "newsstand#3",
+        "newsstand#4",
+        "newsstand#5",
+        "newsstand#6",
+        "newsstand#7",
+        "newsstand#8"
+      ],
+      "min": [
+        -1.28,
+        0.0,
+        -1.2242
+      ],
+      "max": [
+        1.28,
+        2.6,
+        1.2242
+      ],
+      "size": [
+        2.56,
+        2.6,
+        2.4483
+      ],
+      "tris": 132,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "power_pole": {
+      "subs": [
+        "power_pole#0",
+        "power_pole#1",
+        "power_pole#2",
+        "power_pole#3"
+      ],
+      "min": [
+        -1.05,
+        0.0,
+        -0.24
+      ],
+      "max": [
+        1.05,
+        6.6,
+        0.24
+      ],
+      "size": [
+        2.1,
+        6.6,
+        0.48
+      ],
+      "tris": 168,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "billboard": {
+      "subs": [
+        "billboard#0",
+        "billboard#1",
+        "billboard#2",
+        "billboard#3",
+        "billboard#4"
+      ],
+      "min": [
+        -2.6,
+        0.0,
+        -0.6774
+      ],
+      "max": [
+        2.6,
+        7.05,
+        0.6774
+      ],
+      "size": [
+        5.2,
+        7.05,
+        1.3548
+      ],
+      "tris": 216,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "subway": {
+      "subs": [
+        "subway#0",
+        "subway#1",
+        "subway#2",
+        "subway#3",
+        "subway#4",
+        "subway#5",
+        "subway#6"
+      ],
+      "min": [
+        -1.63,
+        0.0,
+        -1.7755
+      ],
+      "max": [
+        1.63,
+        3.12,
+        1.7755
+      ],
+      "size": [
+        3.26,
+        3.12,
+        3.551
+      ],
+      "tris": 288,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "recycling": {
+      "subs": [
+        "recycling#0",
+        "recycling#1",
+        "recycling#2",
+        "recycling#3",
+        "recycling#4"
+      ],
+      "min": [
+        -0.68,
+        0.0,
+        -0.2525
+      ],
+      "max": [
+        0.68,
+        0.86,
+        0.2525
+      ],
+      "size": [
+        1.36,
+        0.86,
+        0.505
+      ],
+      "tris": 84,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "drink_fountain": {
+      "subs": [
+        "drink_fountain#0",
+        "drink_fountain#1",
+        "drink_fountain#2",
+        "drink_fountain#3"
+      ],
+      "min": [
+        -0.22,
+        0.0,
+        -0.22
+      ],
+      "max": [
+        0.22,
+        1.0627,
+        0.22
+      ],
+      "size": [
+        0.44,
+        1.0627,
+        0.44
+      ],
+      "tris": 144,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "utility_box": {
+      "subs": [
+        "utility_box#0",
+        "utility_box#1",
+        "utility_box#2",
+        "utility_box#3"
+      ],
+      "min": [
+        -0.55,
+        0.0,
+        -0.365
+      ],
+      "max": [
+        0.55,
+        1.43,
+        0.365
+      ],
+      "size": [
+        1.1,
+        1.43,
+        0.73
+      ],
+      "tris": 56,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "ev_charger": {
+      "subs": [
+        "ev_charger#0",
+        "ev_charger#1",
+        "ev_charger#2",
+        "ev_charger#3",
+        "ev_charger#4",
+        "ev_charger#5"
+      ],
+      "min": [
+        -0.2785,
+        0.0,
+        -0.21
+      ],
+      "max": [
+        0.2785,
+        1.77,
+        0.21
+      ],
+      "size": [
+        0.5569,
+        1.77,
+        0.42
+      ],
+      "tris": 112,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "water_barrier": {
+      "subs": [
+        "water_barrier#0",
+        "water_barrier#1",
+        "water_barrier#2"
+      ],
+      "min": [
+        -0.7,
+        0.0,
+        -0.225
+      ],
+      "max": [
+        0.7,
+        0.85,
+        0.225
+      ],
+      "size": [
+        1.4,
+        0.85,
+        0.45
+      ],
+      "tris": 52,
+      "source": "cbfa45e7669444829bd17543a19e63f0"
+    },
+    "tree_bark": {
+      "subs": [
+        "tree_bark"
+      ],
+      "min": [
+        -2.9969,
+        0.0,
+        -2.6791
+      ],
+      "max": [
+        2.9969,
+        8.0,
+        2.6791
+      ],
+      "size": [
+        5.9939,
+        8.0,
+        5.3581
+      ],
+      "tris": 2992,
+      "source": "b5d2833c258f4054a01ee2b4ef85adf0"
+    },
+    "tree_leaves": {
+      "subs": [
+        "tree_leaves"
+      ],
+      "min": [
+        -3.6047,
+        0.7686,
+        -3.5357
+      ],
+      "max": [
+        3.7487,
+        8.0792,
+        3.3783
+      ],
+      "size": [
+        7.3534,
+        7.3106,
+        6.914
+      ],
+      "tris": 2477,
+      "source": "b5d2833c258f4054a01ee2b4ef85adf0"
+    },
+    "tree_sm_bark": {
+      "subs": [
+        "tree_sm_bark"
+      ],
+      "min": [
+        -1.149,
+        0.0,
+        -1.1187
+      ],
+      "max": [
+        1.149,
+        4.6,
+        1.1187
+      ],
+      "size": [
+        2.2981,
+        4.6,
+        2.2373
+      ],
+      "tris": 714,
+      "source": "b5d2833c258f4054a01ee2b4ef85adf0"
+    },
+    "tree_sm_leaves": {
+      "subs": [
+        "tree_sm_leaves"
+      ],
+      "min": [
+        -2.6836,
+        0.5529,
+        -2.2757
+      ],
+      "max": [
+        2.3749,
+        5.7419,
+        2.5334
+      ],
+      "size": [
+        5.0585,
+        5.189,
+        4.8091
+      ],
+      "tris": 519,
+      "source": "b5d2833c258f4054a01ee2b4ef85adf0"
+    },
+    "car": {
+      "subs": [
+        "car"
+      ],
+      "min": [
+        -0.9048,
+        0.0,
+        -2.275
+      ],
+      "max": [
+        0.9048,
+        1.3014,
+        2.275
+      ],
+      "size": [
+        1.8095,
+        1.3014,
+        4.55
+      ],
+      "tris": 4171,
+      "source": "9f6d72adcc1a40c0aed1cc9496d8e40b"
+    },
+    "bld_apartment": {
+      "subs": [
+        "bld_apartment#0",
+        "bld_apartment#1",
+        "bld_apartment#2",
+        "bld_apartment#3"
+      ],
+      "min": [
+        -7.0168,
+        0.0,
+        -8.5549
+      ],
+      "max": [
+        7.0168,
+        26.0,
+        8.5549
+      ],
+      "size": [
+        14.0336,
+        26.0,
+        17.1098
+      ],
+      "tris": 11607,
+      "source": "12dc03948fd24f23af477cc8e5445353"
+    },
+    "bld_facade": {
+      "subs": [
+        "bld_facade"
+      ],
+      "min": [
+        -0.368,
+        0.0,
+        -4.7602
+      ],
+      "max": [
+        0.368,
+        10.5519,
+        4.7602
+      ],
+      "size": [
+        0.736,
+        10.5519,
+        9.5205
+      ],
+      "tris": 782,
+      "source": "3eec0c2480d045389359443818ae6430"
+    }
+  },
+  "sources": {
+    "a2d5c7bfcc2148fb8994864c43dfcc97": {
+      "name": "CCity Building Set 1",
+      "author": "Neberkenezer",
+      "license": "CC Attribution",
+      "modelUrl": "https://sketchfab.com/3d-models/ccity-building-set-1-a2d5c7bfcc2148fb8994864c43dfcc97",
+      "authorUrl": "https://sketchfab.com/neberkenezer"
+    },
+    "3eec0c2480d045389359443818ae6430": {
+      "name": "Building facade PBR",
+      "author": "Bessarabian Femboy",
+      "license": "CC Attribution",
+      "modelUrl": "https://sketchfab.com/3d-models/building-facade-pbr-3eec0c2480d045389359443818ae6430",
+      "authorUrl": "https://sketchfab.com/vjuhandkx"
+    },
+    "12dc03948fd24f23af477cc8e5445353": {
+      "name": "Realistic Tiling Apartment Building low-poly",
+      "author": "kyantoran",
+      "license": "CC Attribution",
+      "modelUrl": "https://sketchfab.com/3d-models/realistic-tiling-apartment-building-low-poly-12dc03948fd24f23af477cc8e5445353",
+      "authorUrl": "https://sketchfab.com/kyantoran"
+    },
+    "8013d8e6af4645d1a7c3d5b24054bfc8": {
+      "name": "PBR Street Props Pack (Game Ready)",
+      "author": "MadeByYeshe",
+      "license": "CC Attribution",
+      "modelUrl": "https://sketchfab.com/3d-models/pbr-street-props-pack-game-ready-8013d8e6af4645d1a7c3d5b24054bfc8",
+      "authorUrl": "https://sketchfab.com/MadeByYeshe"
+    },
+    "cbfa45e7669444829bd17543a19e63f0": {
+      "name": "Modular City Street Pack - Low Poly",
+      "author": "Aghasonic",
+      "license": "CC Attribution",
+      "modelUrl": "https://sketchfab.com/3d-models/modular-city-street-pack-low-poly-cbfa45e7669444829bd17543a19e63f0",
+      "authorUrl": "https://sketchfab.com/mehras1365"
+    },
+    "27a6775c51e44bfda8e1ac8725eb3e9e": {
+      "name": "Street and City Props Dumpster Traffic Light",
+      "author": "Spookyghostboo",
+      "license": "CC Attribution",
+      "modelUrl": "https://sketchfab.com/3d-models/street-and-city-props-dumpster-traffic-light-27a6775c51e44bfda8e1ac8725eb3e9e",
+      "authorUrl": "https://sketchfab.com/spookyghostboo"
+    },
+    "b5d2833c258f4054a01ee2b4ef85adf0": {
+      "name": "Maple trees pack (lowpoly, game ready, LODs)",
+      "author": "LOLIPOP",
+      "license": "CC Attribution",
+      "modelUrl": "https://sketchfab.com/3d-models/maple-trees-pack-lowpoly-game-ready-lods-b5d2833c258f4054a01ee2b4ef85adf0",
+      "authorUrl": "https://sketchfab.com/lolipop_1707"
+    },
+    "9f6d72adcc1a40c0aed1cc9496d8e40b": {
+      "name": "Black Modern Sedan Scan Retopo",
+      "author": "vinrax",
+      "license": "CC Attribution",
+      "modelUrl": "https://sketchfab.com/3d-models/black-modern-sedan-scan-retopo-9f6d72adcc1a40c0aed1cc9496d8e40b",
+      "authorUrl": "https://sketchfab.com/vinrax"
+    }
+  }
+}
