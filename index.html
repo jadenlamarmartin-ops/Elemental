@@ -1414,7 +1414,7 @@ const CFG = {
   // ── CHLOROKINESIS (plant) ── G vine grab · V spores · Q thorn grip · B reverse photosynthesis · E root shield
   VG_COST: 85, VG_RANGE: 16, VG_HOLD: 7, VG_DPS: 5, VG_THROW_DMG: 50, VG_THROW_SPEED: 20, VG_CD: 7, VG_LIFT: 2.3,
   SPO_COST: 50, SPO_EXTRA: 10, SPO_RADIUS: 6.5, SPO_TIME: 7, SPO_DMG: 50, SPO_CD: 7,
-  TG_COST: 50, TG_DMG: 50, TG_CD: 2, TG_HOLD: 2.5, TG_RANGE: 16,
+  TG_COST: 50, TG_DMG: 50, TG_CD: 2, TG_HOLD: 2.0, TG_RANGE: 16,
   SF_COST: 150, SF_CD: 15, SF_ENERGY: 100, SF_BLAST_USE: 10, SF_BEAM_USE: 7, SF_BLAST_DMG: 50, SF_BEAM_DPS: 35, SF_RANGE: 26, SF_BLAST_SPEED: 26,
   RSH_COST: 60, RSH_HP: 150, RSH_CD: 10, RSH_RADIUS: 1.25, RSH_MAX_T: 12,
   // V — WINDRIDE (the old "Levitate"; the code keeps the 'levitate' key): the air
@@ -2645,15 +2645,15 @@ const Voice = {
 const MOVE_INFO = {
   plant: [
     { k: 'vinegrab', clip: 'cast', dmg: () => CFG.VG_THROW_DMG, cd: () => CFG.VG_CD, chi: () => CFG.VG_COST,
-      name: 'VINE GRAB', desc: 'A root vine erupts under your target, coils around them and lifts them into the air — 5 damage a second while held, up to 7 seconds. Tap anywhere (or SPACE) to hurl them that way for 50 damage.' },
+      name: 'VINE GRAB', desc: 'A root vine erupts under your target, coils around them and lifts them into the air — 5 damage a second while held, up to 7 seconds. Tap anywhere (or SPACE, or press G again) to hurl them that way — the vine stays wrapped around them through the whole flight. 50 damage.' },
     { k: 'thorngrip', clip: 'cast', dmg: () => CFG.TG_DMG, cd: () => CFG.TG_CD, chi: () => CFG.TG_COST,
-      name: 'THORN GRIP', desc: 'A thorny vine spears up under your target, grips them, then drags back under the soil. 50 damage.' },
+      name: 'THORN GRIP', desc: 'A thorny vine spears up under your target and locks them in place for two seconds, then retracts underground. 50 damage.' },
     { k: 'spores', clip: 'powerup', dmg: () => CFG.SPO_DMG, cd: () => CFG.SPO_CD, chi: () => CFG.SPO_COST,
-      name: 'SPORES', desc: 'Vines burst up around you and bloom rainbow flowers that vent spores — 50 damage over 7 seconds to everyone nearby. Each extra bender caught costs 10 more chi.' },
+      name: 'SPORES', desc: 'Vines erupt and wrap everyone nearby, holding them still while flowers bloom all along each vine and vent clouds of living spores — 50 damage over 7 seconds. Each extra bender caught costs 10 more chi.' },
     { k: 'sunflower', clip: 'float', dmg: () => CFG.SF_BLAST_DMG, cd: () => CFG.SF_CD, chi: () => CFG.SF_COST,
-      name: 'REVERSE PHOTOSYNTHESIS', desc: 'A giant sunflower rises on a root stalk with 100 Solar Energy. Tap to fire a 50-damage blast (10 energy); hold B for a 35-damage-per-second beam (7 energy a second).' },
+      name: 'REVERSE PHOTOSYNTHESIS', desc: 'A giant sunflower rises on a root stalk with 100 Solar Energy, its head following your aim. Tap B (or tap the screen) to fire a 50-damage blast (10 energy); hold B for a 35-damage-per-second beam (7 energy a second).' },
     { k: 'rootshield', clip: 'cast', dmg: () => 0, cd: () => CFG.RSH_CD, chi: () => CFG.RSH_COST,
-      name: 'ROOT SHIELD', desc: 'Roots wrap you in a living sphere that soaks 150 damage — but you cannot move until it drops, breaks or you tap E again.' },
+      name: 'ROOT SHIELD', desc: 'A woven cage of thick vines arcs over you from the front, back and sides and soaks 150 damage — but you cannot move until it drops, breaks or you tap E again.' },
   ],
   fire: [
     { k: 'fireball', clip: 'cast', dmg: () => CFG.FB_DMG, cd: () => CFG.FB_CD, chi: () => CFG.FB_COST,
@@ -22339,10 +22339,14 @@ const Chloro = {
   },
 
   /* ---------------- particles ---------------- */
-  makePoints(n, color, size) {
+  makePoints(n, color, size, opts = {}) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3).fill(-9999), 3));
-    const mat = new THREE.PointsMaterial({ color: new THREE.Color(color), size, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
+    const mat = new THREE.PointsMaterial({
+      color: new THREE.Color(color), size, transparent: true, opacity: opts.opacity != null ? opts.opacity : 0.9,
+      depthWrite: false, blending: opts.blending || THREE.AdditiveBlending,
+      map: opts.map || null, alphaTest: opts.map ? 0.02 : 0, sizeAttenuation: true,
+    });
     const pts = new THREE.Points(g, mat);
     pts.frustumCulled = false;
     pts.userData = { vel: new Float32Array(n * 3), life: new Float32Array(n), n, head: 0 };
@@ -22357,7 +22361,7 @@ const Chloro = {
     u.vel[i * 3] = vx; u.vel[i * 3 + 1] = vy; u.vel[i * 3 + 2] = vz;
     u.life[i] = life;
   },
-  stepPoints(pts, dt, grav = -0.6, drag = 0.9) {
+  stepPoints(pts, dt, grav = -0.6, drag = 0.9, wobble = 0, t = 0) {
     if (!pts) return;
     const u = pts.userData; const p = pts.geometry.attributes.position.array;
     for (let i = 0; i < u.n; i++) {
@@ -22367,11 +22371,52 @@ const Chloro = {
       const dr = 1 - Math.min(0.9, drag * dt);
       u.vel[i * 3] *= dr; u.vel[i * 3 + 1] *= dr; u.vel[i * 3 + 2] *= dr;
       p[i * 3] += u.vel[i * 3] * dt; p[i * 3 + 1] += u.vel[i * 3 + 1] * dt; p[i * 3 + 2] += u.vel[i * 3 + 2] * dt;
+      if (wobble > 0) {
+        // organic drift: each mote swims on its own little sine currents
+        const ph = i * 1.7;
+        p[i * 3] += Math.sin(t * 3.1 + ph) * wobble * dt;
+        p[i * 3 + 1] += Math.sin(t * 2.3 + ph * 1.9) * wobble * 0.7 * dt;
+        p[i * 3 + 2] += Math.cos(t * 2.7 + ph * 0.7) * wobble * dt;
+      }
       if (u.life[i] <= 0) p[i * 3 + 1] = -9999;
     }
     pts.geometry.attributes.position.needsUpdate = true;
   },
   killPoints(pts) { if (pts) { G.scene.remove(pts); pts.geometry.dispose(); pts.material.dispose(); } },
+
+  /* PROCEDURAL SPORE SPRITE: a soft, irregular living mote painted on a canvas
+     (radial body + random lobes) — replaces the flat digital particle dots. */
+  _sporeTex: null,
+  sporeTex() {
+    if (this._sporeTex) return this._sporeTex;
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d');
+    const rg = g.createRadialGradient(32, 32, 2, 32, 32, 29);
+    rg.addColorStop(0, 'rgba(255,255,255,0.95)');
+    rg.addColorStop(0.45, 'rgba(255,255,255,0.5)');
+    rg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = rg; g.beginPath(); g.arc(32, 32, 29, 0, 7); g.fill();
+    for (let i = 0; i < 10; i++) {   // the lobes: no two spores read alike
+      const a = Math.random() * Math.PI * 2, rr = 4 + Math.random() * 15;
+      const x = 32 + Math.cos(a) * rr, y = 32 + Math.sin(a) * rr, s = 3 + Math.random() * 6;
+      const lg = g.createRadialGradient(x, y, 0, x, y, s);
+      lg.addColorStop(0, 'rgba(255,255,255,0.5)');
+      lg.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = lg; g.beginPath(); g.arc(x, y, s, 0, 7); g.fill();
+    }
+    this._sporeTex = new THREE.CanvasTexture(c);
+    return this._sporeTex;
+  },
+  makeSpores(n, color, size) {   // organic spore field (soft map, normal blend)
+    const pts = this.makePoints(n, color, size, { map: this.sporeTex(), blending: THREE.NormalBlending, opacity: 0.85 });
+    pts.userData.t = 0;
+    return pts;
+  },
+  stepSpores(pts, dt) {
+    if (!pts) return;
+    pts.userData.t = (pts.userData.t || 0) + dt;
+    this.stepPoints(pts, dt, 0.25, 0.86, 0.55, pts.userData.t);
+  },
 
   /* ═══════ THE VINE ENGINE ═══════
      Re-lays the 16-joint chain every frame. ptsFn(i, out) fills joint i's WORLD
@@ -22473,14 +22518,25 @@ const Chloro = {
   },
   release(e, kind) {
     // B release (kind arrives as the SLOT name 'inferno') ends the sun beam —
-    // a quick tap (held < 0.3 s) fires the solar blast instead
+    // a quick tap (held < 0.3 s) fires the solar blast instead. On touch, the
+    // blast flies at the TAPPED screen coordinates (look-at raycast through
+    // the tap); on keyboard it rides the crosshair.
     if (this.sun && this.sun.e === e && this.sun.beamOn) {
       const S = this.sun;
       S.beamDown = false;
       const held = S.beamHeldFor || 0;
       this.sunStopBeam(S, e);
       if (held < 0.3 && S.energy >= CFG.SF_BLAST_USE) {
-        this.sunFireBlast(S, CamCtl.aimDir3(new THREE.Vector3()).clone());
+        let dir = null;
+        const tp = this._tapXY;
+        if (tp && performance.now() - tp.t < 700) {
+          const ndc = new THREE.Vector2((tp.x / innerWidth) * 2 - 1, -(tp.y / innerHeight) * 2 + 1);
+          const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, G.camera);
+          dir = ray.ray.direction.clone();
+          this._tapXY = null;
+        }
+        if (!dir) dir = CamCtl.aimDir3(new THREE.Vector3()).clone();
+        this.sunFireBlast(S, dir);
       }
     }
   },
@@ -22580,12 +22636,15 @@ const Chloro = {
         v.__chloroGrabbed = true;
         v.vel.set(0, 0, 0);
         v.setState('impaled', true);                      // pin: the body answers to nobody
-        if (v.animator) v.animator.play('spinair', { fade: 0.14, restart: true });
+        // ROTATION LOCK: no tumble clip, no ragdoll spin — the body holds its
+        // last facing while the coil wraps it
         if (v.local) UI.toast('GRABBED BY ROOTS!', 1200);
         SFX.whipCrack({ x: v.pos.x, y: v.pos.y, z: v.pos.z });
       }
       return;
     }
+    // FLIGHT — the throw: the coil stays bound to the body for the trajectory
+    if (g.phase === 'flight') { this.vineFlightTick(g, dt); return; }
     // HOLD — up to 7 s, 5 damage a second (owner-authoritative), then auto release
     this.vineWrapTick(g, dt);
     g.holdT += dt; g.tickT -= dt;
@@ -22620,42 +22679,43 @@ const Chloro = {
     if (g.owner && g.owner.local && mode === 'timeout') UI.toast('The vine let go', 900);
   },
   removeVine(v) { if (v) G.scene.remove(v.model); },
+  /* THE THROW — one input, one flight. The victim is launched ballistically
+     WITHOUT the ragdoll knock-back clip; the coil stays bound to their body
+     for the whole trajectory (this vineFlightTick re-lays it on them every
+     frame) and only releases when they land or the flight times out. */
   throwVineGrab(dir) {
     const g = this.grab; if (!g || g.phase !== 'hold') return false;
     const e = g.owner, v = g.victim;
     const d = dir.clone().normalize();
     d.y = Math.max(d.y, 0.28); d.normalize().multiplyScalar(CFG.VG_THROW_SPEED);
-    g.phase = 'whip';
-    // whip: snap the coil out along the throw, then clean up
-    let wt = 0;
-    this.acts.push({
-      update: (dt) => {
-        wt += dt;
-        const spread = 1 + wt * 7;
-        g.theta += dt * 14;
-        for (const [vv, off] of [[g.vineA, 0], [g.vineB, Math.PI]]) {
-          if (!vv) continue;
-          vv.life += dt;
-          this.layVine(vv, (i, out) => {
-            const u = i / 15;
-            return out.set(
-              g.base.x + d.x * u * spread + Math.cos(g.theta + off + u * 3) * 0.3 * (1 - u),
-              CFG.VG_LIFT * (1 - u * 0.4) + d.y * u * spread * 0.6,
-              g.base.z + d.z * u * spread + Math.sin(g.theta + off + u * 3) * 0.3 * (1 - u));
-          }, 1, 0, vv.life);
-        }
-        if (wt > 0.45) { this.endGrab(g, 'throw'); return false; }
-        return true;
-      }
-    });
-    // damage + the launch: 'airthrow' plays the knock-back anim even while locked
+    g.phase = 'flight'; g.flightT = 0; g.flightDir = d.clone();
+    // keep the pin through the flight: state 'impaled' holds the pose (no
+    // tumble, no ragdoll) while physics carries the body
     v.vel.copy(d); v.grounded = false;
-    Game.dealDamage(e, v, CFG.VG_THROW_DMG, 'airthrow', e.pos);
+    // damage WITHOUT the 'airthrow' knock-back reaction — the launch is ours
+    Game.dealDamage(e, v, CFG.VG_THROW_DMG, 'vinethrow', null);
     VFX.gustBurst(v.pos, 1.6);
     SFX.whoosh && SFX.whoosh();
     SFX.thud && SFX.thud({ x: v.pos.x, y: v.pos.y, z: v.pos.z });
     if (e.local) Net.sendAbility({ kind: 'vt', d: [+d.x.toFixed(2), +d.y.toFixed(2), +d.z.toFixed(2)], t: v.id });
     return true;
+  },
+  vineFlightTick(g, dt) {
+    const v = g.victim;
+    g.flightT += dt;
+    // the wrap flies WITH the body: coil centered on the victim every frame,
+    // axis along the flight arc, slow swirl of the wrap itself (the body
+    // inside never spins — it holds its pose)
+    const cx = v.pos.x, cy = v.pos.y + 0.95, cz = v.pos.z;
+    g.theta += dt * 1.1;
+    for (const [vv, y0f, y1f, off] of [[g.vineA, -0.55, 0.55, 0], [g.vineB, -0.75, 0.45, Math.PI]]) {
+      if (!vv) continue;
+      vv.rise = 1; vv.life += dt;
+      this.layVine(vv, this.helixSampler(cx, cy + y0f, cy + y1f, cz, vv.r, vv.turns, g.theta + off), 1, 0.035, g.t);
+    }
+    // released once they land (or the flight times out mid-air)
+    const landed = v.grounded && g.flightT > 0.35;
+    if (landed || g.flightT > 1.6 || !v.alive) this.endGrab(g, 'throw');
   },
 
   /* ─────────── V — SPORES ─────────── */
@@ -22679,36 +22739,71 @@ const Chloro = {
     SFX.rockRise({ x: p.x, y: 0, z: p.z });
   },
   makeSporeField(e, p, caught, net) {
+    // ambient vines around the caster (they bloom flowers as well)
     const vines = [];
-    const spots = [new THREE.Vector3(p.x, 0, p.z)];
-    for (const v of caught) spots.push(new THREE.Vector3(v.pos.x, 0, v.pos.z));
-    for (let i = 0; i < 3 && spots.length < 7; i++) {
-      const a = Math.random() * Math.PI * 2, r = 1.5 + Math.random() * 3.2;
-      spots.push(new THREE.Vector3(p.x + Math.cos(a) * r, 0, p.z + Math.sin(a) * r));
+    for (let i = 0; i < 2; i++) {
+      const a = Math.random() * Math.PI * 2, r = 1.4 + Math.random() * 2.2;
+      const vv = this.spawnVine(new THREE.Vector3(p.x + Math.cos(a) * r, 0, p.z + Math.sin(a) * r), 0.3, 1.1);
+      if (vv) vines.push({ v: vv, flowers: [], isWrap: false, victim: null, bindX: 0, bindZ: 0 });
     }
-    for (const s of spots) {
-      const vv = this.spawnVine(s, 0.3, 1.1);
-      if (vv) vines.push({ v: vv, flowers: [] });
+    // a personal wrap vine per caught bender — it coils around them and HOLDS
+    // them still for the entire cast
+    for (const v of caught) {
+      const vv = this.spawnVine(new THREE.Vector3(v.pos.x, 0, v.pos.z), 0.42, 2.0);
+      if (vv) vines.push({ v: vv, flowers: [], isWrap: true, victim: v, bindX: v.pos.x, bindZ: v.pos.z });
     }
     const S = {
-      t: 0, e, p: p.clone(), caught, vines, tickT: 0.9, wrapped: false, net: !!net,
-      pts: this.makePoints(500, 0xd8f0c8, 0.11),
+      t: 0, e, p: p.clone(), caught, vines, tickT: 0.9, pinned: false, net: !!net,
+      pts: this.makeSpores(600, 0xd8f0c8, 0.2),
       update: (dt) => {
         S.t += dt;
-        // vines rise; each grows 2 flowers that bloom with a random color
+        // the grab: pin everyone caught ONCE, right at the start, and hold them
+        // still for the whole cast — rotation locked, no tumble clip
+        if (!S.pinned && S.t > 0.1) {
+          S.pinned = true;
+          for (const v of S.caught) {
+            if (!v.alive || v.state === 'ko') continue;
+            v.__chloroSpore = true;
+            v.vel.set(0, 0, 0);
+            v.setState('impaled', true);
+            if (v.local) UI.toast('ROOTS GRIP YOU — SPORES!', 1400);
+          }
+        }
+        // kinematic hold: each body stays at its capture point, zero velocity
+        for (const grp of S.vines) {
+          if (!grp.isWrap || !grp.victim) continue;
+          const v = grp.victim;
+          if (v.__chloroSpore && v.alive && v.state !== 'ko') {
+            const k = 1 - Math.pow(0.0005, dt);
+            v.pos.x += (grp.bindX - v.pos.x) * k; v.pos.z += (grp.bindZ - v.pos.z) * k;
+            v.pos.y += (Math.max(0.05, v.pos.y) - v.pos.y) * k * 0.6;
+            v.vel.set(0, 0, 0);
+          }
+        }
+        // vine rise + coil (wrap vines ride their held victim's body)
         for (const grp of S.vines) {
           const vv = grp.v;
           vv.rise = Math.min(1, vv.rise + dt * 1.0); vv.life += dt;
-          this.layVine(vv, this.helixSampler(vv.model.position.x, 0, 2.0, vv.model.position.z, vv.r, vv.turns, vv.phase + S.t * 0.2), vv.rise, 0.07, S.t);
-          if (vv.rise > 0.75 && grp.flowers.length < 2) {
+          let cx = vv.model.position.x, y0 = 0, y1 = 2.0, cz = vv.model.position.z;
+          if (grp.isWrap && grp.victim && grp.victim.__chloroSpore) {
+            cx = grp.victim.pos.x; cz = grp.victim.pos.z;
+            y0 = Math.max(0, grp.victim.pos.y - 0.4); y1 = grp.victim.pos.y + 1.55;
+          }
+          this.layVine(vv, this.helixSampler(cx, y0, y1, cz, vv.r, vv.turns, vv.phase), vv.rise, 0.05, S.t);
+          // flowers bloom ALL ALONG the vine — stacked up the coil, not at the tip
+          if (vv.rise > 0.75 && grp.flowers.length < (grp.isWrap ? 4 : 3)) {
             const fl = this.makeFlower();
             if (fl) {
               const col = new THREE.Color(CHLORO_PALETTE[(Math.random() * CHLORO_PALETTE.length) | 0]);
               for (const m of fl.tintables) m.color.lerp(col, 0.88);
-              fl.model.position.set(vv.model.position.x, 1.45 + Math.random() * 0.45, vv.model.position.z);
-              fl.model.rotation.y = Math.random() * Math.PI * 2;
-              fl.model.scale.setScalar(0.7 + Math.random() * 0.35);
-              fl.bloom = 0; fl.sporeT = Math.random() * 0.3;
+              const u = 0.28 + grp.flowers.length * (grp.isWrap ? 0.18 : 0.24);
+              const th = vv.phase + u * Math.PI * 2 * vv.turns;
+              const rr = vv.r * (0.4 + 0.6 * u);
+              const fy = y0 + (y1 - y0) * u;
+              fl.model.position.set(cx + Math.cos(th) * (rr + 0.12), fy, cz + Math.sin(th) * (rr + 0.12));
+              fl.model.rotation.y = Math.atan2(Math.sin(th), Math.cos(th));   // faces outward
+              fl.model.scale.setScalar(0.62 + Math.random() * 0.3);
+              fl.bloom = 0; fl.sporeT = 0.4 + Math.random() * 0.5;
               fl.model.visible = true;
               G.scene.add(fl.model);
               grp.flowers.push(fl);
@@ -22725,47 +22820,31 @@ const Chloro = {
                 pb.rotation.x = closed * (1 - o);
               }
             }
+            // SHOOT spores: an organic puff-burst out of every open flower
             fl.sporeT -= dt;
             if (fl.bloom >= 0.55 && fl.sporeT <= 0) {
-              fl.sporeT = 0.15;
+              fl.sporeT = 0.5 + Math.random() * 0.35;
               const wp = new THREE.Vector3(); fl.model.getWorldPosition(wp);
-              this.puff(S.pts, wp.x, wp.y + 0.12, wp.z,
-                (Math.random() * 2 - 1) * 0.9, 0.8 + Math.random() * 1.2, (Math.random() * 2 - 1) * 0.9, 1.3 + Math.random());
-              if (fl.tintables[0]) S.pts.material.color.copy(fl.tintables[0].color).lerp(new THREE.Color(0xffffff), 0.4);
+              for (let n = 0; n < 7; n++) {
+                const a = Math.random() * Math.PI * 2, sp = 0.7 + Math.random() * 1.5;
+                this.puff(S.pts, wp.x, wp.y + 0.1, wp.z,
+                  Math.cos(a) * sp, 0.9 + Math.random() * 1.3, Math.sin(a) * sp, 1.6 + Math.random() * 1.1);
+              }
+              if (fl.tintables[0]) S.pts.material.color.copy(fl.tintables[0].color).lerp(new THREE.Color(0xffffff), 0.45);
             }
           }
         }
-        this.stepPoints(S.pts, dt, 0.35, 0.93);
-        // brief root wrap on the caught benders (2 s), then they struggle free
-        if (!S.wrapped && S.t > 0.55) {
-          S.wrapped = true;
-          for (const v of S.caught) {
-            if (!v.alive || v.state === 'ko') continue;
-            v.__chloroSpore = true;
-            v.vel.set(0, 0, 0);
-            v.setState('impaled', true);
-            if (v.animator) v.animator.play('spinair', { fade: 0.14, restart: true });
-            if (v.local) UI.toast('ROOTS GRIP YOU — SPORES!', 1400);
-          }
-        }
-        if (S.wrapped && S.t > 2.2) {
-          for (const v of S.caught) {
-            if (v.__chloroSpore) {
-              v.__chloroSpore = false;
-              if (v.alive && v.state === 'impaled') { v.setState('idle'); v.vel.y = -1.2; v.grounded = false; }
-            }
-          }
-        }
-        // THE SPORES: 50 HP across the 7 s — caster's client is authoritative
-        if (!S.net && S.t > 0.9 && S.t < CFG.SPO_TIME - 0.4) {
+        this.stepSpores(S.pts, dt);
+        // THE SPORES: 50 HP across the 7 s as five exact 10-damage ticks —
+        // caster's client is authoritative (the caught are held in place, so
+        // nobody drifts out of the cloud)
+        if (!S.net && S.t > 0.95 && S.t < CFG.SPO_TIME - 0.8) {
           S.tickT -= dt;
           if (S.tickT <= 0) {
             S.tickT += 1;
-            const per = CFG.SPO_DMG / (CFG.SPO_TIME - 1.3);
+            const per = CFG.SPO_DMG / 5;
             for (const v of S.caught) {
-              if (v.alive && v.state !== 'ko' && Math.hypot(v.pos.x - S.p.x, v.pos.z - S.p.z) <= CFG.SPO_RADIUS + 0.8) {
-                Game.dealDamage(S.e, v, per, 'oxygen', null);
-              }
+              if (v.alive && v.state !== 'ko') Game.dealDamage(S.e, v, per, 'oxygen', null);
             }
           }
         }
@@ -22834,16 +22913,18 @@ const Chloro = {
         if (S.phase === 'rise' && S.t > 0.3) {
           S.phase = 'grip';
           S.target.__chloroThorn = true;
+          // STATIC KINEMATIC BINDING: the body freezes exactly where the thorn
+          // caught it — no tumble clip, no ragdoll, no drag; it just holds
+          S.bindX = S.target.pos.x; S.bindZ = S.target.pos.z;
           S.target.vel.set(0, 0, 0);
           S.target.setState('impaled', true);
-          if (S.target.animator) S.target.animator.play('spinair', { fade: 0.14, restart: true });
           if (S.target.local) UI.toast('THORN GRIP!', 1100);
         }
         if (S.phase === 'grip') {
-          // hold the body on the thorn, then drag it back under
+          // kinematic hold: position pinned to the capture point, rotation locked
           const k = 1 - Math.pow(0.0005, dt);
-          S.target.pos.x += (S.p.x - S.target.pos.x) * k; S.target.pos.z += (S.p.z - S.target.pos.z) * k;
-          S.target.pos.y += (Math.max(0.15, S.target.pos.y) - S.target.pos.y) * k * 0.6;
+          S.target.pos.x += (S.bindX - S.target.pos.x) * k; S.target.pos.z += (S.bindZ - S.target.pos.z) * k;
+          S.target.pos.y += (Math.max(0.1, S.target.pos.y) - S.target.pos.y) * k * 0.5;
           S.target.vel.set(0, 0, 0);
           if (!S.hitDone) {
             S.hitDone = true;
@@ -22855,15 +22936,13 @@ const Chloro = {
           if (S.t > 0.3 + CFG.TG_HOLD) S.phase = 'sink';
         }
         if (S.phase === 'sink') {
+          // the thorn retracts under the soil and the body is let go
           const sink = Math.min(1, (S.t - 0.3 - CFG.TG_HOLD) / 0.7);
           if (S.th) S.th.model.position.y = -0.12 - sink * 1.5;
           for (const vv of S.vines) vv.rise = Math.max(0, vv.rise - dt * 2.2);
-          if (S.target.__chloroThorn) {
-            S.target.pos.y = Math.max(0.05, S.target.pos.y - dt * 1.6);
-            if (sink >= 1) {
-              S.target.__chloroThorn = false;
-              if (S.target.alive && S.target.state === 'impaled') { S.target.setState('idle'); S.target.vel.y = -0.6; S.target.grounded = false; }
-            }
+          if (sink >= 0.35 && S.target.__chloroThorn) {
+            S.target.__chloroThorn = false;
+            if (S.target.alive && S.target.state === 'impaled') { S.target.setState('idle'); S.target.vel.y = -1.2; S.target.grounded = false; }
           }
           if (sink >= 1) { this.endThorn(S); return false; }
         }
@@ -23140,29 +23219,17 @@ const Chloro = {
     };
     // movement lock: the roots hold the bender in place
     if (!e.__chloroOrigPin) { e.__chloroOrigPin = e.pinnedNow; e.pinnedNow = () => true; }
-    for (let i = 0; i < 3; i++) {
-      const vv = this.spawnVine(new THREE.Vector3(e.pos.x, 0, e.pos.z), 1.02, 1.55);
-      if (vv) { vv.phase = (i / 3) * Math.PI * 2; sh.vines.push(vv); }
-    }
+    this.buildCage(e, sh.vines);
     sh.pts = this.makePoints(140, 0x8fd06a, 0.09);
-    // a soft living glow
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(CFG.RSH_RADIUS + 0.35, 20, 14),
-      new THREE.MeshBasicMaterial({ color: 0x7fe08a, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-    dome.position.set(e.pos.x, e.pos.y + 1.0, e.pos.z);
-    G.scene.add(dome); sh.over = dome;
+    // NO glow dome, NO aura orb — the barrier is strictly the woven vines
     this.shield = sh;
     this.acts.push({
       update: (dt) => {
         sh.t += dt;
         if (!e.alive || !G.entities.includes(e)) { Chloro.endShield(sh, 'silent'); return false; }
-        for (const vv of sh.vines) {
-          vv.rise = Math.min(1, vv.rise + dt * 1.3); vv.life += dt;
-          Chloro.layVine(vv, Chloro.helixSampler(e.pos.x, 0, 2.15, e.pos.z, 1.02, vv.turns, vv.phase + sh.t * 0.55), vv.rise, 0.045, sh.t);
-        }
-        if (sh.over) {
-          sh.over.position.set(e.pos.x, e.pos.y + 1.0, e.pos.z);
-          sh.over.material.opacity = 0.08 + 0.045 * (0.5 + 0.5 * Math.sin(sh.t * 3));
-        }
+        // STATIC cage: the six arches and two rings keep their angles — they
+        // follow the bender's position (jump/fall), never rotate or spin
+        Chloro.layCage(e, sh.vines, sh.t);
         Chloro.stepPoints(sh.pts, dt, 0.5, 0.94);
         if (sh.t >= CFG.RSH_MAX_T) { Chloro.endShield(sh, 'drop'); return false; }
         return true;
@@ -23172,6 +23239,43 @@ const Chloro = {
     SFX.rockRise({ x: e.pos.x, y: 0, z: e.pos.z });
     if (e.local) UI.toast('ROOT SHIELD — you cannot move while it holds', 1600);
   },
+  /* ── ROOT SHIELD CAGE ── a static woven sphere of physical vines: six
+     meridian arches (front / back / sides — each rises out of the soil on one
+     side and arcs OVER the bender down to the soil on the other) + two
+     latitude rings weaving through them. No dome mesh, no aura glow, no spin —
+     the angles are fixed for the life of the shield. */
+  buildCage(e, out) {
+    const N = 6;
+    for (let i = 0; i < N; i++) {
+      const vv = this.spawnVine(new THREE.Vector3(e.pos.x, 0, e.pos.z), 1.3, 0);
+      if (vv) { vv.kind = 'meridian'; vv.yaw = (i / N) * Math.PI * 2 + (Math.random() - 0.5) * 0.22; out.push(vv); }
+    }
+    for (let i = 0; i < 2; i++) {
+      const vv = this.spawnVine(new THREE.Vector3(e.pos.x, 0, e.pos.z), 1.2, 0);
+      if (vv) { vv.kind = 'ring'; vv.h = i === 0 ? 0.55 : 1.72; vv.phi = Math.random() * Math.PI * 2; out.push(vv); }
+    }
+    return out;
+  },
+  layCage(e, vines, dt) {
+    const cx = e.pos.x, cy = e.pos.y + 1.05, cz = e.pos.z, R = 1.3;
+    const thA = Math.acos(Math.max(-0.95, Math.min(0.95, -cy / R)));   // where the arch meets the soil
+    for (const vv of vines) {
+      vv.rise = Math.min(1, vv.rise + dt * 1.25); vv.life += dt;
+      if (vv.kind === 'meridian') {
+        const dx = Math.sin(vv.yaw), dz = Math.cos(vv.yaw);
+        this.layVine(vv, (i, out) => {
+          const th = thA - (2 * thA) * (i / 15);           // +144° → 0° (top) → −144°
+          return out.set(cx + Math.sin(th) * R * dx, cy + Math.cos(th) * R, cz + Math.sin(th) * R * dz);
+        }, vv.rise, 0.012, vv.life);
+      } else {
+        const rr = Math.sqrt(Math.max(0.04, R * R - (vv.h - cy) * (vv.h - cy)));
+        this.layVine(vv, (i, out) => {
+          const a = vv.phi + (i / 15) * Math.PI * 2;
+          return out.set(cx + Math.cos(a) * rr, e.pos.y + vv.h, cz + Math.sin(a) * rr);
+        }, vv.rise, 0.012, vv.life);
+      }
+    }
+  },
   endShield(sh, mode) {
     if (this.shield !== sh) return;
     this.shield = null;
@@ -23179,7 +23283,6 @@ const Chloro = {
     if (e.__chloroOrigPin) { e.pinnedNow = e.__chloroOrigPin; e.__chloroOrigPin = null; }
     if (e.__chloroOrigApply) { e.applyDamage = e.__chloroOrigApply; e.__chloroOrigApply = null; }
     for (const vv of sh.vines) this.removeVine(vv);
-    if (sh.over) { G.scene.remove(sh.over); sh.over.geometry.dispose(); sh.over.material.dispose(); }
     this.killPoints(sh.pts);
     e.cds.rootshield = CFG.RSH_CD;
     if (e.local) Net.sendAbility({ kind: 'rs', on: 0 });
@@ -23201,8 +23304,7 @@ const Chloro = {
       if (victim) {
         victim.__chloroGrabbed = true;
         victim.vel.set(0, 0, 0);
-        victim.setState('impaled', true);
-        if (victim.animator) victim.animator.play('spinair', { fade: 0.14, restart: true });
+        victim.setState('impaled', true);   // rotation locked — no tumble clip
       }
       Chloro.grab = {
         owner: e, victim, base, phase: 'rise', t: 0, holdT: 0, tickT: 1,
@@ -23214,34 +23316,15 @@ const Chloro = {
       if (!Chloro.needArr(m.d)) return;
       const victim = m.t ? G.entities.find((x) => x.id === m.t) : null;
       if (victim && victim.alive) {
+        // the pin HOLDS through the flight (no ragdoll spin) — physics carries
+        // the body, the coil rides with it, release happens on landing
         victim.vel.set(m.d[0], m.d[1], m.d[2]);
         victim.grounded = false;
-        if (victim.__chloroGrabbed) {
-          victim.__chloroGrabbed = false;
-          if (victim.state === 'impaled') victim.setState('idle');
-        }
       }
       const g = Chloro.grab;
       if (g) {
-        const d = new THREE.Vector3(m.d[0], m.d[1], m.d[2]);
-        Chloro.grab = null;
-        let wt = 0;
-        Chloro.acts.push({
-          update: (dt) => {
-            wt += dt;
-            const spread = 1 + wt * 7;
-            for (const [vv, off] of [[g.vineA, 0], [g.vineB, Math.PI]]) {
-              if (!vv) continue;
-              vv.life += dt;
-              Chloro.layVine(vv, (i, out) => {
-                const u = i / 15;
-                return out.set(g.base.x + d.x * u * spread, CFG.VG_LIFT * (1 - u * 0.4) + d.y * u * spread * 0.6, g.base.z + d.z * u * spread);
-              }, 1, 0, vv.life);
-            }
-            if (wt > 0.45) { Chloro.endGrab(g, 'throw'); return false; }
-            return true;
-          }
-        });
+        g.phase = 'flight'; g.flightT = 0;
+        g.flightDir = new THREE.Vector3(m.d[0], m.d[1], m.d[2]);
       }
     },
     vgp(m, e) {
@@ -23305,18 +23388,11 @@ const Chloro = {
       if (m.on) {
         if (e.__chloroRemoteShield) return;
         const vines = [];
-        for (let i = 0; i < 3; i++) {
-          const vv = Chloro.spawnVine(new THREE.Vector3(e.pos.x, 0, e.pos.z), 1.02, 1.55);
-          if (vv) { vv.phase = (i / 3) * Math.PI * 2; vines.push(vv); }
-        }
-        const dome = new THREE.Mesh(new THREE.SphereGeometry(CFG.RSH_RADIUS + 0.35, 20, 14),
-          new THREE.MeshBasicMaterial({ color: 0x7fe08a, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-        G.scene.add(dome);
-        e.__chloroRemoteShield = { vines, dome };
+        Chloro.buildCage(e, vines);
+        e.__chloroRemoteShield = { vines };
       } else if (e.__chloroRemoteShield) {
         const R = e.__chloroRemoteShield;
         for (const vv of R.vines) Chloro.removeVine(vv);
-        if (R.dome) { G.scene.remove(R.dome); R.dome.geometry.dispose(); R.dome.material.dispose(); }
         e.__chloroRemoteShield = null;
       }
     },
@@ -23324,15 +23400,11 @@ const Chloro = {
   needP(m) { return m && Array.isArray(m.p) && m.p.length >= 3; },
   needArr(a) { return Array.isArray(a) && a.length >= 2; },
 
-  /* remote root shields ride the peer's position */
+  /* remote root shields ride the peer's position — same static cage */
   updateRemoteShield(e, dt) {
     const R = e.__chloroRemoteShield;
     if (!R || !R.vines) return;
-    for (const vv of R.vines) {
-      vv.rise = Math.min(1, vv.rise + dt * 1.3); vv.life = (vv.life || 0) + dt;
-      this.layVine(vv, this.helixSampler(e.pos.x, 0, 2.15, e.pos.z, 1.02, vv.turns, vv.phase + vv.life * 0.55), vv.rise, 0.045, vv.life);
-    }
-    if (R.dome) R.dome.position.set(e.pos.x, e.pos.y + 1.0, e.pos.z);
+    this.layCage(e, R.vines, dt);
   },
 
   /* ════════════════ per-frame driver (hooked in frameBody) ════════════════ */
@@ -23376,7 +23448,16 @@ const Chloro = {
         if (me && me.alive && me.elem === 'plant' && sh && sh.e === me) this.endShield(sh, 'drop');
       }, { capture: true });
     }
-    // tap anywhere (outside the UI) while holding a captive → THROW that way
+    // remember the last game-screen tap — a sunflower blast fired by a tap
+    // flies at the TAPPED coordinates, not just the crosshair
+    this._tapXY = null;
+    addEventListener('pointerdown', (ev) => {
+      const t = ev.target;
+      if (t && t.closest && t.closest('#hud,#menu,#chat,#topbar,button,.ab,.tbtn,input,textarea')) return;
+      this._tapXY = { x: ev.clientX, y: ev.clientY, t: performance.now() };
+    }, { capture: true });
+    // tap anywhere (outside the UI) while holding a captive → THROW that way —
+    // one tap, one throw, no charge, no second input
     addEventListener('pointerdown', (ev) => {
       const g = this.grab;
       if (!g || g.phase !== 'hold' || !g.owner || !g.owner.local) return;
@@ -23386,11 +23467,15 @@ const Chloro = {
       const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, G.camera);
       this.throwVineGrab(ray.ray.direction);
     }, { capture: true });
-    // SPACE quick-throws too (mirrors the air bubble's throw)
+    // G pressed again (or SPACE) also throws, toward the crosshair — the whole
+    // move is runnable from the keyboard alone: G grabs, G throws
     addEventListener('keydown', (ev) => {
+      if (ev.repeat) return;
+      const t = ev.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
       const g = this.grab;
       if (!g || g.phase !== 'hold' || !g.owner || !g.owner.local) return;
-      if (ev.code !== 'Space') return;
+      if (ev.code !== 'Space' && ev.code !== 'KeyG') return;
       this.throwVineGrab(CamCtl.aimDir3(new THREE.Vector3()).clone());
     }, { capture: true });
   },
