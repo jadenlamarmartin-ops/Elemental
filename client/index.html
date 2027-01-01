@@ -187,6 +187,7 @@ body { font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; color: #e8e
 .ecard.air { --el: #cdeef9; --el-glow: rgba(191,233,247,0.4); --el-amb: rgba(191,233,247,0.13); --chi-c: #bfe9f7; }
 .ecard.electricity { --el: #ffe25e; --el-glow: rgba(255,226,94,0.42); --el-amb: rgba(255,226,94,0.13); --chi-c: #ffe25e; }
 .ecard.ice { --el: #a9ecff; --el-glow: rgba(159,232,255,0.45); --el-amb: rgba(159,232,255,0.14); --chi-c: #9fe8ff; }
+.ecard.plant { --el: #8fe8a0; --el-glow: rgba(127,224,138,0.45); --el-amb: rgba(127,224,138,0.15); --chi-c: #7fe08a; }
 /* element preview: YOUR character on the left, aura + move info */
 #elem-flex { display: flex; gap: clamp(10px, 2.2vw, 22px); align-items: flex-start; }
 #elem-preview-wrap { flex: 0 1 300px; min-width: 200px; display: flex; flex-direction: column; gap: 8px; }
@@ -801,8 +802,11 @@ body.touch .hud-abilities { display: none !important; }
         <button class="ecard ice" data-elem="ice">
           <div class="eicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5v19M3.7 7l16.6 10M20.3 7L3.7 17"/><path d="M12 5l-2-2M12 5l2-2M12 19l-2 2M12 19l2 2" opacity="0.6"/></svg></div><div class="ename">CRYOKINESIS</div><div class="edesc">ice · awakened</div><div class="echi"></div>
         </button>
+        <button class="ecard plant" data-elem="plant">
+          <div class="eicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9"/><path d="M12 9c0-4 3-6.5 7-6.5-.5 4.5-3 6.5-7 6.5z"/><path d="M12 13c0-3-2.5-5-5.5-5 .5 3.5 2.5 5 5.5 5z"/></svg></div><div class="ename">CHLOROKINESIS</div><div class="edesc">plants · awakened</div><div class="echi"></div>
+        </button>
       </div>
-      <div class="hint-line" id="elem-hint">PYRO burns · HYDRO flows · GEO stands unmoved · AERO carries the leaves · ELECTRO stuns · CRYO freezes. Pick a discipline — your character previews on the left with its aura; tap a move to see it performed.</div>
+      <div class="hint-line" id="elem-hint">PYRO burns · HYDRO flows · GEO stands unmoved · AERO carries the leaves · ELECTRO stuns · CRYO freezes · CHLORO grows. Pick a discipline — your character previews on the left with its aura; tap a move to see it performed.</div>
       <div id="bot-cfg-sec">
       <div class="bot-elem-row">
         <span class="bot-elem-label">BOTS</span>
@@ -1407,6 +1411,12 @@ const CFG = {
   // E — Air Bubble Shield: the same vortex-sphere wrapped around the CASTER,
   // 60 HP — it soaks everything until it pops (re-tap E to pop it early).
   ASH_COST: 40, ASH_HP: 60, ASH_RADIUS: 1.75, ASH_CD: 7.5,   // timer starts when the shield drops/breaks
+  // ── CHLOROKINESIS (plant) ── G vine grab · V spores · Q thorn grip · B reverse photosynthesis · E root shield
+  VG_COST: 85, VG_RANGE: 16, VG_HOLD: 7, VG_DPS: 5, VG_THROW_DMG: 50, VG_THROW_SPEED: 20, VG_CD: 7, VG_LIFT: 2.3,
+  SPO_COST: 50, SPO_EXTRA: 10, SPO_RADIUS: 6.5, SPO_TIME: 7, SPO_DMG: 50, SPO_CD: 7,
+  TG_COST: 50, TG_DMG: 50, TG_CD: 2, TG_HOLD: 2.5, TG_RANGE: 16,
+  SF_COST: 150, SF_CD: 15, SF_ENERGY: 100, SF_BLAST_USE: 10, SF_BEAM_USE: 7, SF_BLAST_DMG: 50, SF_BEAM_DPS: 35, SF_RANGE: 26, SF_BLAST_SPEED: 26,
+  RSH_COST: 60, RSH_HP: 150, RSH_CD: 10, RSH_RADIUS: 1.25, RSH_MAX_T: 12,
   // V — WINDRIDE (the old "Levitate"; the code keeps the 'levitate' key): the air
   // starts circling around the bender first — that moving
   // air is what LIFTS them — then they hover high and siphon the air out of
@@ -2558,6 +2568,7 @@ const ELEMS = {
   air:         { name: 'AEROKINESIS',    tag: 'the ability to manipulate air',         chi: '#bfe9f7', chiGrad: 'linear-gradient(90deg,#7fd0e8,#eafaff)', tint: 0xe8eef2, unlocked: true, hue: 190 },
   electricity: { name: 'ELECTROKINESIS', tag: 'the ability to manipulate electricity', chi: '#ffe25e', chiGrad: 'linear-gradient(90deg,#ffd54d,#fff3a8)', tint: 0xf2ecd4, unlocked: true, hue: 52 },
   ice:         { name: 'CRYOKINESIS',    tag: 'the ability to manipulate ice',         chi: '#9fe8ff', chiGrad: 'linear-gradient(90deg,#5cc8ff,#d6f6ff)', tint: 0xd6e9f2, unlocked: true, hue: 195 },
+  plant:       { name: 'CHLOROKINESIS',  tag: 'the ability to manipulate plants',      chi: '#7fe08a', chiGrad: 'linear-gradient(90deg,#3fae4e,#b8f0a8)', tint: 0xd8e8c9, unlocked: true, hue: 110 },
 };
 
 // ─────────────── THE VOICE ───────────────
@@ -2632,6 +2643,18 @@ const Voice = {
 // values so the catalog can never drift from the real moves. `clip` names the
 // animation the preview character performs.
 const MOVE_INFO = {
+  plant: [
+    { k: 'vinegrab', clip: 'cast', dmg: () => CFG.VG_THROW_DMG, cd: () => CFG.VG_CD, chi: () => CFG.VG_COST,
+      name: 'VINE GRAB', desc: 'A root vine erupts under your target, coils around them and lifts them into the air — 5 damage a second while held, up to 7 seconds. Tap anywhere (or SPACE) to hurl them that way for 50 damage.' },
+    { k: 'thorngrip', clip: 'cast', dmg: () => CFG.TG_DMG, cd: () => CFG.TG_CD, chi: () => CFG.TG_COST,
+      name: 'THORN GRIP', desc: 'A thorny vine spears up under your target, grips them, then drags back under the soil. 50 damage.' },
+    { k: 'spores', clip: 'powerup', dmg: () => CFG.SPO_DMG, cd: () => CFG.SPO_CD, chi: () => CFG.SPO_COST,
+      name: 'SPORES', desc: 'Vines burst up around you and bloom rainbow flowers that vent spores — 50 damage over 7 seconds to everyone nearby. Each extra bender caught costs 10 more chi.' },
+    { k: 'sunflower', clip: 'float', dmg: () => CFG.SF_BLAST_DMG, cd: () => CFG.SF_CD, chi: () => CFG.SF_COST,
+      name: 'REVERSE PHOTOSYNTHESIS', desc: 'A giant sunflower rises on a root stalk with 100 Solar Energy. Tap to fire a 50-damage blast (10 energy); hold B for a 35-damage-per-second beam (7 energy a second).' },
+    { k: 'rootshield', clip: 'cast', dmg: () => 0, cd: () => CFG.RSH_CD, chi: () => CFG.RSH_COST,
+      name: 'ROOT SHIELD', desc: 'Roots wrap you in a living sphere that soaks 150 damage — but you cannot move until it drops, breaks or you tap E again.' },
+  ],
   fire: [
     { k: 'fireball', clip: 'cast', dmg: () => CFG.FB_DMG, cd: () => CFG.FB_CD, chi: () => CFG.FB_COST,
       name: 'FIREBALL', desc: 'Hold to charge a sphere of flame, release to hurl it through your aim. The longer the hold, the bigger the blast.' },
@@ -11872,6 +11895,7 @@ const Input = {
       if (c === 'KeyF') Game.onAbilityRelease('kick');
       if (c === 'KeyX') Game.onAbilityRelease('repulse');
       if (c === 'KeyZ') Game.onAbilityRelease('lightning');
+      if (c === 'KeyB') Game.onAbilityRelease('inferno');   // CHLOROKINESIS: release ends the sun beam
       if (c === 'KeyC') Game.onAbilityRelease('spikes');
       const k = this.keys;
       let x = 0, z = 0;
@@ -12046,7 +12070,7 @@ class Entity {
     // EVERY ability key must exist here: the AI (and the HUD) gate on
     // `cds.X <= 0` — an undefined key reads as NaN and PERMANENTLY filters
     // that move out (this is why water bots never cast anything)
-    this.cds = { fireball: 0, kick: 0, inferno: 0, lightning: 0, repulse: 0, rockthrow: 0, backkick: 0, shielddash: 0, earthquake: 0, wall: 0, gust: 0, cyclone: 0, tornado: 0, bubble: 0, airshield: 0, levitate: 0, waterball: 0, whip: 0, icesword: 0, waterbubble: 0, icespikes: 0, wave: 0, stream: 0 };
+    this.cds = { fireball: 0, kick: 0, inferno: 0, lightning: 0, repulse: 0, rockthrow: 0, backkick: 0, shielddash: 0, earthquake: 0, wall: 0, gust: 0, cyclone: 0, tornado: 0, bubble: 0, airshield: 0, levitate: 0, waterball: 0, whip: 0, icesword: 0, waterbubble: 0, icespikes: 0, wave: 0, stream: 0, vinegrab: 0, spores: 0, thorngrip: 0, sunflower: 0, rootshield: 0 };
     // v2.11 charge moves (fireball / water ball / flip kick / earth wall):
     // shots in the chamber right now — refilled one per CD_RECHARGE seconds
     this.cdQ = {}; for (const k in CFG.CD_CHARGES) this.cdQ[k] = CFG.CD_CHARGES[k];
@@ -16156,6 +16180,12 @@ const $ = (id) => document.getElementById(id);
 const _ico = (d, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${extra}${d.map(p => `<path d="${p}"/>`).join('')}</svg>`;
 // ─── ABILITY ICONS (redrawn for accuracy — every glyph reads as its move) ───
 const AB_ICONS = {
+  // CHLOROKINESIS — vine, spore, bloom and root motifs
+  thorngrip: _ico(['M12 21V9'], '<path d="M6 15c2-4 6-4 8-1" opacity="0.7"/><circle cx="16.5" cy="7.5" r="3.4" fill="currentColor" opacity="0.3" stroke="none"/><path d="M13 13c3 1 5-1 6-4" opacity="0.7"/>'),
+  spores: _ico(['M12 21V11'], '<circle cx="12" cy="7" r="2.6"/><circle cx="7.5" cy="10" r="1.5" opacity="0.7"/><circle cx="16.5" cy="10" r="1.5" opacity="0.7"/><circle cx="9" cy="5" r="1.2" opacity="0.5"/><circle cx="15" cy="5" r="1.2" opacity="0.5"/>'),
+  sunflower: _ico(['M12 21v-7'], '<circle cx="12" cy="9" r="2.2" fill="currentColor" opacity="0.4" stroke="none"/><path d="M12 3.4l1.6 2.2 2.6-.5-.7 2.6 2 1.8-2.4 1.2.4 2.7-2.5-1-2.5 1 .4-2.7-2.4-1.2 2-1.8-.7-2.6 2.6.5z"/>'),
+  vinegrab: _ico(['M4 20c3-1 4-4 3-7', 'M17 21c-3-1-4-4-3-7'], '<path d="M12 3c4 2 6 6 5 10-1 4-5 6-9 5"/><circle cx="12.5" cy="12.5" r="3" opacity="0.6"/>'),
+  rootshield: _ico([], '<circle cx="12" cy="12" r="8"/><path d="M12 4c3 3 3 13 0 16M12 4c-3 3-3 13 0 16M5 9h14M5 15h14" opacity="0.6"/>'),
   // FIREBALL — a comet: packed core, streaming tail, speed ticks
   fireball: _ico(['M5 8.6l3.6 1.5', 'M5 15.4l3.6-1.5', 'M4 12h4.4'],
     '<circle cx="14.6" cy="12" r="4.4" fill="currentColor" opacity="0.3" stroke="none"/><circle cx="14.6" cy="12" r="4.4"/>'),
@@ -16264,7 +16294,7 @@ const UI = {
     if (ds) ds.textContent = (E.tag || '').charAt(0).toUpperCase() + (E.tag || '').slice(1) + '.';
     if (st) st.textContent = '';
     ElemPreview.setElem(elem);
-    const amb = { fire: 'rgba(255,110,40,0.10)', water: 'rgba(63,141,255,0.10)', earth: 'rgba(201,154,95,0.10)', air: 'rgba(191,233,247,0.08)', electricity: 'rgba(255,226,94,0.08)', ice: 'rgba(159,232,255,0.09)' };
+    const amb = { fire: 'rgba(255,110,40,0.10)', water: 'rgba(63,141,255,0.10)', earth: 'rgba(201,154,95,0.10)', air: 'rgba(191,233,247,0.08)', electricity: 'rgba(255,226,94,0.08)', ice: 'rgba(159,232,255,0.09)', plant: 'rgba(127,224,138,0.09)' };
     const escr = $('elem');
     if (escr) escr.style.setProperty('--elem-amb', amb[elem] || amb.fire);
     const list = $('emi-moves');
@@ -16375,6 +16405,11 @@ const UI = {
       spiketrail: ['ab-c', CFG.STRAIL_CD, CFG.STRAIL_COST], frostnova: ['ab-x', CFG.FN_CD, CFG.FN_COST],
       impalement: ['ab-v', CFG.IMP_CD, CFG.IMP_COST], stream: ['ab-g', CFG.STREAM_CD, CFG.STREAM_COST],
       airshield: ['ab-e', CFG.ASH_CD, CFG.ASH_COST],
+    } : me.elem === 'plant' ? {
+      // CHLOROKINESIS: thorn grip (Q) · spores (V) · sun flower (B) · vine grab (G) · root shield (E)
+      thorngrip: ['ab-q', CFG.TG_CD, CFG.TG_COST], spores: ['ab-v', CFG.SPO_CD, CFG.SPO_COST],
+      sunflower: ['ab-b', CFG.SF_CD, CFG.SF_COST], vinegrab: ['ab-g', CFG.VG_CD, CFG.VG_COST],
+      rootshield: ['ab-e', CFG.RSH_CD, CFG.RSH_COST],
     } : {
       fireball: ['ab-q', CFG.FB_CD, CFG.FB_COST], kick: ['ab-f', CFG.KICK_CD, CFG.KICK_COST], inferno: ['ab-b', CFG.INF_CD, CFG.INF_COST], repulse: ['ab-x', CFG.RP_CD, CFG.RP_COST], stream: ['ab-g', CFG.STREAM_CD, CFG.STREAM_COST], firetrail: ['ab-c', CFG.FT_CD, CFG.FT_COST], airshield: ['ab-e', CFG.ASH_CD, CFG.ASH_COST],
     };
@@ -16403,6 +16438,7 @@ const UI = {
       // v5.2: FLIGHT is Fire & Air only (fire = the else branch of every check)
       'ab-h': !earth && !water && !electro && !ice,
     };
+    if (me.elem === 'plant') Object.assign(show, { 'ab-q': true, 'ab-b': true, 'ab-v': true, 'ab-g': true, 'ab-f': false, 'ab-x': false, 'ab-z': false, 'ab-c': false, 'ab-r': false, 'ab-h': false });   // CHLOROKINESIS
     for (const [id, on] of Object.entries(show)) { const el = $(id); if (el) el.style.display = on ? '' : 'none'; }
     // TOUCH TRAY mirrors the desktop HUD exactly (this is where the mobile
     // errors lived): a button for a move the element does not have must go
@@ -16417,6 +16453,7 @@ const UI = {
       'tb-g': !earth, 'tb-e': true,
       'tb-fly': !earth && !water && !electro && !ice,   // v5.2: FLY — Fire & Air only
     };
+    if (me.elem === 'plant') Object.assign(tbShow, { 'tb-q': true, 'tb-b': true, 'tb-v': true, 'tb-g': true, 'tb-f': false, 'tb-x': false, 'tb-z': false, 'tb-c': false, 'tb-r': false, 'tb-fly': false });   // CHLOROKINESIS
     for (const [id, on] of Object.entries(tbShow)) { const el = $(id); if (el) el.style.display = (on && G.touch) ? '' : 'none'; }
     // the THROW button only exists while my bubble is holding someone
     const tbT = $('tb-throw');
@@ -16738,6 +16775,7 @@ const UI = {
     const water = elem === 'water';
     const electro = elem === 'electricity';
     const ice = elem === 'ice';
+    const plant = elem === 'plant';
     const labels = earth
       ? { 'ab-q': ['Q', 30, 'ROCK THROW', 'rockthrow'], 'ab-f': ['F', 40, 'SHIELD DASH', 'shielddash'], 'ab-x': ['X', 50, 'EARTHQUAKE', 'earthquake'], 'ab-z': ['Z', 80, 'FLIP KICK', 'backkick'], 'ab-e': ['E', 40, 'EARTH BUBBLE', 'airshield'], 'ab-r': ['R', 75, 'EARTH WALL', 'wall'], 'ab-v': ['V', 100, 'ROCK QUAD SLAM', 'rockslam'] }
       : air
@@ -16748,6 +16786,8 @@ const UI = {
       ? { 'ab-q': ['Q', 100, 'ELECTRIC BOLT', 'lightning'], 'ab-x': ['X', 60, 'DISCHARGE', 'repulse'], 'ab-r': ['R', 50, 'ELECTRIC BLITZ', 'lightning'], 'ab-g': ['G', '5/s', 'ELECTRIC STREAM', 'stream'], 'ab-e': ['E', 40, 'ELECTRIC BUBBLE', 'airshield'], 'ab-f': ['F', 0, '', 'kick'] }
       : ice
       ? { 'ab-q': ['Q', 10, 'FROST', 'icespikes'], 'ab-f': ['F', 80, 'ICE SPIKES', 'icespikes'], 'ab-c': ['C', 50, 'ICE SPIKE TRAIL', 'firetrail'], 'ab-x': ['X', 50, 'FROST NOVA', 'repulse'], 'ab-v': ['V', 100, 'ICE IMPALEMENT', 'icespikes'], 'ab-g': ['G', '5/s', 'ICE STREAM', 'stream'], 'ab-e': ['E', 40, 'ICE BUBBLE', 'airshield'] }
+      : plant
+      ? { 'ab-q': ['Q', 50, 'THORN GRIP', 'thorngrip'], 'ab-v': ['V', 50, 'SPORES', 'spores'], 'ab-b': ['B', 150, 'SUN FLOWER', 'sunflower'], 'ab-g': ['G', 85, 'VINE GRAB', 'vinegrab'], 'ab-e': ['E', 60, 'ROOT SHIELD', 'rootshield'] }
       : { 'ab-q': ['Q', 20, 'FIREBALL', 'fireball'], 'ab-f': ['F', 40, 'FLAME KICK', 'kick'], 'ab-x': ['X', 40, 'REPULSE', 'repulse'], 'ab-b': ['B', 125, 'INFERNO', 'inferno'], 'ab-e': ['E', 40, 'FIRE BUBBLE', 'airshield'], 'ab-g': ['G', '5/s', 'FIRE STREAM', 'stream'], 'ab-c': ['C', 60, 'FIRE TRAIL', 'firetrail'] };
     for (const [id, [key, cost, label, ico]] of Object.entries(labels)) {
       const el = $(id);
@@ -16777,6 +16817,7 @@ const UI = {
       'tb-b': air ? 'tornado' : (!earth && !water && !electro && !ice) ? 'inferno' : null,
       'tb-c': water ? 'wave' : ice ? 'firetrail' : (!earth && !air && !water && !electro) ? 'firetrail' : null,
       'tb-g': (!earth) ? 'stream' : null };
+    if (plant) Object.assign(touchIco, { 'tb-q': 'thorngrip', 'tb-v': 'spores', 'tb-b': 'sunflower', 'tb-g': 'vinegrab', 'tb-e': 'rootshield', 'tb-f': null, 'tb-x': null, 'tb-z': null, 'tb-c': null, 'tb-r': null });
     for (const [id, ico] of Object.entries(touchIco)) {
       const el = $(id);
       if (!el) continue;
@@ -19875,6 +19916,7 @@ const Game = {
       e.setState('inferno', true);
       SFX.infernoBlast(e.pos); addShake(0.35);
     }
+    if (Chloro.NET[m.kind]) { Chloro.NET[m.kind](m, e); return; }   // CHLOROKINESIS: vg / vt / vgp / sp / tg / sf / sb / sbo / rs
     // ---- earth ----
     if (m.kind === 'rockthrow') {
       const aim = new THREE.Vector3(m.tp[0], m.tp[1], m.tp[2]);
@@ -20220,6 +20262,15 @@ const Game = {
         else if (slot === 'stream') kind = 'stream';
         else if (slot === 'wall') kind = 'airshield';                             // E — Ice Bubble shield
         else kind = null;
+      } else if (el === 'plant') {
+        // CHLOROKINESIS — Q THORN GRIP · V SPORES · B REVERSE
+        // PHOTOSYNTHESIS · E ROOT SHIELD · G VINE GRAB (needs a target)
+        if (slot === 'fireball' || slot === 'spikes') kind = 'thorngrip';
+        else if (slot === 'levitate') kind = 'spores';
+        else if (slot === 'inferno') kind = 'sunflower';
+        else if (slot === 'wall') kind = 'rootshield';
+        else if (slot === 'stream') kind = 'vinegrab';
+        else kind = null;
       } else {
         // FIRE — PYROKINESIS. The lightning sub-art is GONE (Electrokinesis
         // owns it now). Fire keeps: fireball, flame kick, repulse (now
@@ -20257,6 +20308,7 @@ const Game = {
       if (kind === 'frostnova') G.me.tryFrostNova();
       if (kind === 'impalement') G.me.tryImpalement();
       if (kind === 'blitz') G.me.beginBlitzCharge();   // v5.0: HOLD to charge — release dashes (50 → 75)
+      if (kind === 'thorngrip' || kind === 'spores' || kind === 'sunflower' || kind === 'rootshield' || kind === 'vinegrab') Chloro.cast(G.me, kind);   // CHLOROKINESIS
       // touch flow: the ability STAYS armed after a cast — every following screen
       // press fires again (tap the button again to unselect, or pick another one)
       UI.updateHUD();
@@ -20289,6 +20341,7 @@ const Game = {
   myBubbleActive() { return !!(G.me && G.me._bubble); },
   // key / touch release — fires the held spell toward the aim
   onAbilityRelease(kind) {
+    if (G.me && G.me.elem === 'plant') { Chloro.release(G.me, kind); return; }   // CHLOROKINESIS: B release ends the sun beam
     if (kind === 'bubblethrow' && G.me && G.me.elem === 'electricity') { G.me.releaseBlitzDash(); return; }   // v5.0: R release = the charged blitz dash
     // MOBILE BLITZ FIX: the touch look-zone releases the armed kind ('bubble'),
     // not the PC 'bubblethrow' alias — without this branch the blitz charged
@@ -20558,6 +20611,7 @@ const Game = {
       // pop. The sphere is STATIC so every client reaches the same result; the
       // damage ticks flow from the bubble owner's client only.
       this.waterBubblesTick(dt);
+      Chloro.update(dt);              // CHLOROKINESIS: vines, spores, thorns, sunflower, shield
       // new ability sims: the fire trail's crawling line + the quad-rock slams
       this.updateFireTrails(dt);
       this.updateSpikeTrails(dt);
@@ -22135,7 +22189,1236 @@ addEventListener('DOMContentLoaded', () => {
   } catch (e) { window.ELEM_BOOT_ERROR((e && (e.message || e)) || 'boot failed'); }
 });
 // debug handle (also useful from devtools console)
-window.ELEM = { G, Game, VFX, Net, UI, CFG, CamCtl, Input, Bot, DIFF, RTCSession, CombinedSession, LocalSession, OnlineSession, retargetGameClipsToAvatar, createAvatarCharacterModel, loadAvatarGLTF, ElemPreview, Voice, SFX, CityKit, TimeOfDay, Ambience, PropDamage, WaterFX, Lake, Fracture, BuildingDamage, LampGlow, GameFeel, SecondaryMotion, Trails, Impact, Electric, CityTraffic, CITY_HALF, buildCityIntoScene, applyCityArena, restoreArena, loadCityMapForPublic, groundColorAt, cityRoadPaintAt };
+/* ═══════════════════════════════════════════════════════════════════════════
+   CHLOROKINESIS — the plant element (G vine grab · V spores · Q thorn grip ·
+   B reverse photosynthesis · E root shield)
+
+   Built on the rigged GLB kit (models/chloro/*.glb):
+     RootVine_Chlorokinesis.glb  16-bone chain Root_00..Root_14 + Root_Head
+     Flower_Bloom.glb            Petal0..5_Base/Tip bones, rest = open
+     Thorn_Spike.glb             Thorn_Base + Thorn_Tip
+     Sunflower_Sunbeam.glb       Head/Disc + 39 petal bones + sepals
+
+   The vines are driven PROCEDURALLY: every frame the 16-bone chain is re-laid
+   along a parametric helix (bone local = parentWorld⁻¹ × desiredWorld), so the
+   coil literally wraps, bends and swirls with the held body. No clips used.
+
+   Damage flows through Game.dealDamage (owner-authoritative, victim-side
+   validated) exactly like every other element — all DoT/hit ticks are gated to
+   the caster's own client so a remote viewer's replica never double-deals.
+
+   Net kinds (small JSON, relayed opaquely by the MQTT relay):
+     vg  vine grab  {p ground point, t victim id}   · vt  vine throw {d dir, t}
+     vgp grab released {t}                          · sp  spores {p caster pos}
+     tg  thorn grip {p, t}                          · sf  sunflower up {p}
+     sb  sun blast {o origin, tp target point}      · sbo sun beam {on, o, d}
+     rs  root shield {on 0/1}
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+const CHLORO_PALETTE = ['#e02424', '#ff7a1f', '#ffd93d', '#3fae4e', '#2f7dff',
+  '#4b3fb5', '#8a2be2', '#ff6fa5', '#f2f2ea', '#8a5a2b'];
+
+const Chloro = {
+  ready: false, loading: false, _lp: null,
+  tpl: {},                     // loaded template scenes { vine, flower, thorn, sun }
+  acts: [],                    // all live effect instances
+  grab: null, sun: null, shield: null,
+  _pendingCast: null,          // a cast pressed while the grove was still loading
+  _tapBound: false,
+
+  ASSET_BASE: 'models/chloro/',
+  /* scratch objects (layVine runs sequentially, never re-entrant) */
+  _P: null, _M1: null, _M2: null, _M3: null, _Q1: null, _V1: null, _V2: null,
+  _S1: null, _Y: null, _aimV: null, _aimV2: null, _beamV: null,
+
+  /* ---------------- assets ---------------- */
+  ensureAssets() {
+    if (this.ready) return Promise.resolve(true);
+    if (this._lp) return this._lp;
+    this.loading = true;
+    const loader = makeGLTFLoader();
+    const grab = (u) => loader.loadAsync(this.ASSET_BASE + u).then((g) => g.scene);
+    this._lp = Promise.all([
+      grab('RootVine_Chlorokinesis.glb'),
+      grab('Flower_Bloom.glb'),
+      grab('Thorn_Spike.glb'),
+      grab('Sunflower_Sunbeam.glb'),
+    ]).then(([vine, flower, thorn, sun]) => {
+      [vine, flower, thorn, sun].forEach((s) => s.traverse((o) => { o.frustumCulled = false; }));
+      this.tpl = { vine, flower, thorn, sun };
+      this.ready = true; this.loading = false;
+      this._P = Array.from({ length: 16 }, () => new THREE.Vector3());
+      this._M1 = new THREE.Matrix4(); this._M2 = new THREE.Matrix4(); this._M3 = new THREE.Matrix4();
+      this._Q1 = new THREE.Quaternion(); this._V1 = new THREE.Vector3(); this._V2 = new THREE.Vector3();
+      this._S1 = new THREE.Vector3(1, 1, 1); this._Y = new THREE.Vector3(0, 1, 0);
+      this._aimV = new THREE.Vector3(); this._aimV2 = new THREE.Vector3(); this._beamV = new THREE.Vector3();
+      return true;
+    }).catch((err) => {
+      console.error('[chloro] asset load failed', err);
+      this.loading = false; this._lp = null;
+      UI.toast('The grove failed to grow — models/chloro/*.glb missing', 2600);
+      return false;
+    });
+    return this._lp;
+  },
+
+  /* ---------------- instance factories ---------------- */
+  makeVine() {
+    if (!this.ready) return null;
+    const m = skeletonClone(this.tpl.vine);
+    m.traverse((o) => { o.frustumCulled = false; });
+    const bones = {};
+    m.traverse((o) => { if (o.isBone && /^Root_(\d\d|Head)$/.test(o.name)) bones[o.name] = o; });
+    const chain = [];
+    for (let i = 0; i < 15; i++) {
+      const b = bones['Root_' + String(i).padStart(2, '0')];
+      if (!b) return null;
+      chain.push(b);
+    }
+    if (!bones.Root_Head) return null;
+    m.visible = false;
+    return { model: m, chain, head: bones.Root_Head, armRel: null, phase: Math.random() * Math.PI * 2 };
+  },
+
+  makeFlower() {
+    if (!this.ready) return null;
+    const m = skeletonClone(this.tpl.flower);
+    m.traverse((o) => { o.frustumCulled = false; if (o.isMesh && o.material) o.material = o.material.clone(); });
+    const petals = [];
+    m.traverse((o) => { if (o.isBone && /^Petal[0-5]_(Base|Tip)$/.test(o.name)) petals.push(o); });
+    // petal materials = the bright (white) ones — tint those, keep stem/center
+    const tintables = [];
+    m.traverse((o) => {
+      if (o.isMesh && o.material && o.material.color) {
+        const c = o.material.color;
+        if ((c.r + c.g + c.b) > 2.0) tintables.push(o.material);
+      }
+    });
+    m.visible = false;
+    return { model: m, petals, tintables };
+  },
+
+  makeThorn() {
+    if (!this.ready) return null;
+    const m = skeletonClone(this.tpl.thorn);
+    m.traverse((o) => { o.frustumCulled = false; });
+    let tip = null;
+    m.traverse((o) => { if (o.isBone && o.name === 'Thorn_Tip') tip = o; });
+    m.visible = false;
+    return { model: m, tip, riseY: -1.3 };
+  },
+
+  makeSun() {
+    if (!this.ready) return null;
+    const m = skeletonClone(this.tpl.sun);
+    m.traverse((o) => { o.frustumCulled = false; if (o.isMesh && o.material) o.material = o.material.clone(); });
+    let head = null, discMat = null;
+    const petBones = [];
+    m.traverse((o) => {
+      if (!o.isBone) return;
+      if (o.name === 'Head') head = o;
+      else if (/^Petal_(Outer|Mid|Inner)_\d+$/.test(o.name)) petBones.push(o);
+    });
+    // the seed dome: prefer a node literally named disc/center, else a dark-yellow material
+    m.traverse((o) => {
+      if (o.isMesh && o.material) {
+        const n = ((o.name || '') + ' ' + (o.material.name || '')).toLowerCase();
+        if (n.includes('disc') || n.includes('center') || n.includes('seed')) discMat = o.material;
+      }
+    });
+    if (!discMat) {
+      m.traverse((o) => {
+        if (o.isMesh && o.material && o.material.color && !discMat) {
+          const c = o.material.color;
+          if (c.r > 0.45 && c.g > 0.35 && c.b < 0.45) discMat = o.material;
+        }
+      });
+    }
+    m.visible = false;
+    return { model: m, head, discMat, petBones };
+  },
+
+  /* ---------------- particles ---------------- */
+  makePoints(n, color, size) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3).fill(-9999), 3));
+    const mat = new THREE.PointsMaterial({ color: new THREE.Color(color), size, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
+    const pts = new THREE.Points(g, mat);
+    pts.frustumCulled = false;
+    pts.userData = { vel: new Float32Array(n * 3), life: new Float32Array(n), n, head: 0 };
+    G.scene.add(pts);
+    return pts;
+  },
+  puff(pts, x, y, z, vx, vy, vz, life) {
+    if (!pts) return;
+    const u = pts.userData; const i = u.head; u.head = (u.head + 1) % u.n;
+    const p = pts.geometry.attributes.position.array;
+    p[i * 3] = x; p[i * 3 + 1] = y; p[i * 3 + 2] = z;
+    u.vel[i * 3] = vx; u.vel[i * 3 + 1] = vy; u.vel[i * 3 + 2] = vz;
+    u.life[i] = life;
+  },
+  stepPoints(pts, dt, grav = -0.6, drag = 0.9) {
+    if (!pts) return;
+    const u = pts.userData; const p = pts.geometry.attributes.position.array;
+    for (let i = 0; i < u.n; i++) {
+      if (u.life[i] <= 0) continue;
+      u.life[i] -= dt;
+      u.vel[i * 3 + 1] += grav * dt;
+      const dr = 1 - Math.min(0.9, drag * dt);
+      u.vel[i * 3] *= dr; u.vel[i * 3 + 1] *= dr; u.vel[i * 3 + 2] *= dr;
+      p[i * 3] += u.vel[i * 3] * dt; p[i * 3 + 1] += u.vel[i * 3 + 1] * dt; p[i * 3 + 2] += u.vel[i * 3 + 2] * dt;
+      if (u.life[i] <= 0) p[i * 3 + 1] = -9999;
+    }
+    pts.geometry.attributes.position.needsUpdate = true;
+  },
+  killPoints(pts) { if (pts) { G.scene.remove(pts); pts.geometry.dispose(); pts.material.dispose(); } },
+
+  /* ═══════ THE VINE ENGINE ═══════
+     Re-lays the 16-joint chain every frame. ptsFn(i, out) fills joint i's WORLD
+     position (0 = base … 15 = head tip). Bone local = parentWorld⁻¹ × desired,
+     so the whole chain lands exactly on the sampled curve. rise 0..1 extends
+     the segments outward from the base (staggered whip-grow); sway adds an
+     organic wobble. */
+  layVine(v, ptsFn, rise, sway, t) {
+    const P = this._P;
+    for (let i = 0; i < 16; i++) {
+      const p = ptsFn(i, P[i]);
+      if (sway > 0 && i > 0) {
+        const w = Math.sin(t * 2.3 + v.phase + i * 0.55) * sway * (i / 15);
+        p.x += Math.cos(v.phase + i) * w; p.z += Math.sin(v.phase * 1.7 + i * 0.8) * w;
+      }
+    }
+    if (rise < 1) {
+      for (let i = 1; i < 16; i++) {
+        const d = Math.min(1, Math.max(0, (rise - (i / 16) * 0.55) / 0.45));
+        const e = d * d * (3 - 2 * d);
+        P[i].sub(P[0]).multiplyScalar(e).add(P[0]);
+      }
+    }
+    // cache the armature-relative chain transform once (identity-pose probe)
+    if (!v.armRel) {
+      const all = v.chain.concat([v.head]);
+      const saved = all.map((b) => [b.position.clone(), b.quaternion.clone(), b.scale.clone()]);
+      for (const b of all) { b.position.set(0, 0, 0); b.quaternion.set(0, 0, 0, 1); b.scale.set(1, 1, 1); }
+      v.model.updateMatrixWorld(true);
+      v.armRel = new THREE.Matrix4().copy(v.model.matrixWorld).invert().multiply(v.chain[0].matrixWorld);
+      for (let i = 0; i < all.length; i++) { const b = all[i]; b.position.copy(saved[i][0]); b.quaternion.copy(saved[i][1]); b.scale.copy(saved[i][2]); }
+      v.model.updateMatrixWorld(true);
+    }
+    v.model.updateMatrixWorld(true);
+    // A0 = world matrix the chain base has when its local is identity
+    const A0 = this._M1.multiplyMatrices(v.model.matrixWorld, v.armRel);
+    const prevW = this._M2.copy(A0);          // world matrix of the previous joint
+    for (let i = 0; i < v.chain.length; i++) {
+      const nxt = P[i + 1];
+      this._V1.subVectors(nxt, P[i]);
+      this._V1.normalize();
+      const q = this._Q1.setFromUnitVectors(this._Y, this._V1);
+      const D = this._M3.compose(P[i], q, this._S1);
+      // local = parentWorld⁻¹ × desiredWorld
+      const L = this._M1.copy(prevW).invert().multiply(D);
+      L.decompose(v.chain[i].position, v.chain[i].quaternion, this._S1);
+      v.chain[i].scale.set(1, 1, 1);
+      prevW.copy(D);                          // this becomes the next parent world
+    }
+    // head needle at the tip, pointed onward
+    this._V1.subVectors(P[15], P[14]).normalize();
+    this._Q1.setFromUnitVectors(this._Y, this._V1);
+    const DH = this._M3.compose(P[15], this._Q1, this._S1);
+    const LH = this._M1.copy(prevW).invert().multiply(DH);
+    LH.decompose(v.head.position, v.head.quaternion, this._S1);
+    v.head.scale.set(1, 1, 1);
+  },
+
+  /* 16-joint helix sampler: base (cx, y0, cz) spiralling up to (cx, y1, cz) */
+  helixSampler(cx, y0, y1, cz, r, turns, th0) {
+    return (i, out) => {
+      const u = i / 15;
+      const th = th0 + u * Math.PI * 2 * turns;
+      const rr = r * (0.4 + 0.6 * u);
+      return out.set(cx + Math.cos(th) * rr, y0 + (y1 - y0) * u, cz + Math.sin(th) * rr);
+    };
+  },
+
+  /* ════════════════ casts (routed from Game.onAbility) ════════════════ */
+  canCast(e, kind, cost, cdKey) {
+    if (!e || !e.alive) return false;
+    if (e._busyFor && e._busyFor(kind)) return false;
+    if (e.cds[cdKey] > 0) return false;
+    if (e.chi < cost) { if (e.local) UI.flashChi(); return false; }
+    return true;
+  },
+  castAnim(e, dur) {
+    e.setState('cast', true);
+    if (e.animator) e.animator.play('cast', { fade: 0.07, restart: true, upper: true });
+    e.actionTimer = dur; e.actionDur = dur;
+  },
+
+  cast(e, kind) {
+    if (!(G.mode === 'match' || G.mode === 'training') || G.paused) return;
+    if (!this.ready) {
+      this.ensureAssets();
+      this._pendingCast = { e, kind };
+      if (e.local) UI.toast('The grove is waking up…', 900);
+      return;
+    }
+    switch (kind) {
+      case 'vinegrab': this.castVineGrab(e); break;
+      case 'spores': this.castSpores(e); break;
+      case 'thorngrip': this.castThornGrip(e); break;
+      case 'sunflower': this.castSunflower(e); break;
+      case 'rootshield': this.castRootShield(e); break;
+    }
+    if (e.local) UI.updateHUD();
+  },
+  release(e, kind) {
+    // B release (kind arrives as the SLOT name 'inferno') ends the sun beam —
+    // a quick tap (held < 0.3 s) fires the solar blast instead
+    if (this.sun && this.sun.e === e && this.sun.beamOn) {
+      const S = this.sun;
+      S.beamDown = false;
+      const held = S.beamHeldFor || 0;
+      this.sunStopBeam(S, e);
+      if (held < 0.3 && S.energy >= CFG.SF_BLAST_USE) {
+        this.sunFireBlast(S, CamCtl.aimDir3(new THREE.Vector3()).clone());
+      }
+    }
+  },
+  flushPending() {
+    const p = this._pendingCast; this._pendingCast = null;
+    if (p) this.cast(p.e, p.kind);
+  },
+
+  aimEntity(e, range, needMsg) {
+    const aim = CamCtl.aimTargetPoint(this._aimV, range).clone();
+    let target = null, best = 1.7;
+    for (const x of G.entities) {
+      if (x === e || !x.alive || x.state === 'ko' || x.state === 'impaled') continue;
+      if (x.team >= 0 && e.team >= 0 && x.team === e.team) continue;
+      if (x.kind === 'dummy' && G.mode !== 'training') continue;
+      const d = Math.hypot(x.pos.x - aim.x, x.pos.z - aim.z);
+      if (d < best) { best = d; target = x; }
+    }
+    if (!target && needMsg && e.local) { UI.flashChi(); UI.toast(needMsg, 1200); }
+    return { target, aim };
+  },
+
+  /* ─────────── G — VINE GRAB ─────────── */
+  castVineGrab(e) {
+    if (this.grab) { if (e.local) UI.toast('Your vine is already busy', 1000); return; }
+    if (!this.canCast(e, 'vinegrab', CFG.VG_COST, 'vinegrab')) return;
+    const { target } = this.aimEntity(e, CFG.VG_RANGE, 'VINE GRAB NEEDS A TARGET');
+    if (!target) return;
+    e.chi -= CFG.VG_COST; e.cds.vinegrab = CFG.VG_CD;
+    if (e.faceAim) e.faceAim();
+    this.castAnim(e, 0.5);
+    const base = new THREE.Vector3(target.pos.x, 0, target.pos.z);
+    this.grab = {
+      owner: e, victim: target, base,
+      phase: 'rise', t: 0, holdT: 0, tickT: 1,
+      vineA: this.spawnVine(base, 0.46, 2.0), vineB: this.spawnVine(base, 0.34, 1.25),
+      theta: Math.random() * Math.PI * 2,
+    };
+    if (e.local) Net.sendAbility({ kind: 'vg', p: [+base.x.toFixed(2), 0, +base.z.toFixed(2)], t: target.id });
+    SFX.rockRise({ x: base.x, y: 0, z: base.z });
+    SFX.whoosh && SFX.whoosh();
+  },
+  spawnVine(base, r, turns) {
+    const v = this.makeVine(); if (!v) return null;
+    v.model.position.set(base.x, 0, base.z);
+    v.model.rotation.y = Math.random() * Math.PI * 2;
+    v.model.visible = true;
+    G.scene.add(v.model);
+    v.r = r; v.turns = turns || 2;
+    v.rise = 0; v.life = 0;
+    return v;
+  },
+  vineWrapTick(g, dt) {
+    const v = g.victim;
+    const held = g.phase === 'hold';
+    // coil top tracks how far the body has been lifted (2 m → 4.2 m)
+    const liftK = Math.min(1, Math.max(0, v.pos.y / CFG.VG_LIFT));
+    const coilTop = 2.0 + liftK * (CFG.VG_LIFT + 1.9 - 2.0);
+    const cx = held ? g.base.x : v.pos.x, cz = held ? g.base.z : v.pos.z;
+    g.theta += dt * (held ? 0.9 : 0.4);
+    const bob = held ? Math.sin(g.t * 1.9) * 0.06 : 0;
+    for (const [vv, y0f, y1f, off] of [[g.vineA, 0, 1, 0], [g.vineB, 0.55, 1, Math.PI]]) {
+      if (!vv) continue;
+      vv.rise = Math.min(1, vv.rise + dt * 1.15);
+      vv.life += dt;
+      const y0 = coilTop * y0f;
+      const y1 = coilTop * y1f;
+      const sway = held ? 0.045 : 0.085;
+      this.layVine(vv, this.helixSampler(cx, y0, y1, cz, vv.r, vv.turns, g.theta + off), vv.rise, sway, g.t);
+      if (held) {
+        // the body floats inside the coil, gently rocked
+        const k = 1 - Math.pow(0.00005, dt);
+        v.pos.x += (cx - v.pos.x) * k; v.pos.z += (cz - v.pos.z) * k;
+        v.pos.y += ((CFG.VG_LIFT + bob) - v.pos.y) * k;
+        v.vel.set(0, 0, 0);
+      }
+    }
+    // struggle dust + leaf drift while held
+    if (held && Math.random() < dt * 14) {
+      g.dust = g.dust || this.makePoints(90, 0x8fd06a, 0.09);
+      this.puff(g.dust,
+        v.pos.x + (Math.random() * 2 - 1) * 0.5, v.pos.y + Math.random() * 1.6, v.pos.z + (Math.random() * 2 - 1) * 0.5,
+        (Math.random() * 2 - 1) * 0.7, 0.6 + Math.random(), (Math.random() * 2 - 1) * 0.7, 0.8);
+    }
+    this.stepPoints(g.dust, dt, 0.4, 0.94);
+  },
+  vineGrabTick(g, dt) {
+    const v = g.victim, e = g.owner;
+    const valid = v && v.alive && v.state !== 'ko' && e && e.alive && G.entities.includes(v) && G.entities.includes(e);
+    if (!valid) { this.endGrab(g, null); return; }
+    g.t += dt;
+    if (g.phase === 'rise') {
+      this.vineWrapTick(g, dt);
+      // the coil closes when it has grown past the body (~0.55 s)
+      if (g.t > 0.55) {
+        g.phase = 'hold'; g.holdT = 0;
+        v.__chloroGrabbed = true;
+        v.vel.set(0, 0, 0);
+        v.setState('impaled', true);                      // pin: the body answers to nobody
+        if (v.animator) v.animator.play('spinair', { fade: 0.14, restart: true });
+        if (v.local) UI.toast('GRABBED BY ROOTS!', 1200);
+        SFX.whipCrack({ x: v.pos.x, y: v.pos.y, z: v.pos.z });
+      }
+      return;
+    }
+    // HOLD — up to 7 s, 5 damage a second (owner-authoritative), then auto release
+    this.vineWrapTick(g, dt);
+    g.holdT += dt; g.tickT -= dt;
+    if (g.tickT <= 0) {
+      g.tickT += 1;
+      if (e.local || (e.kind === 'bot' && G.isMatchHost)) Game.dealDamage(e, v, CFG.VG_DPS, 'oxygen', null);
+    }
+    if (g.holdT >= CFG.VG_HOLD) { this.endGrab(g, 'timeout'); }
+  },
+  endGrab(g, mode) {
+    if (!g) return;
+    if (this.grab === g) this.grab = null;
+    const v = g.victim;
+    if (v && v.__chloroGrabbed) {
+      v.__chloroGrabbed = false;
+      if (v.alive && v.state === 'impaled') { v.setState('idle'); v.vel.y = mode === 'throw' ? 0 : -1.5; v.grounded = false; }
+    }
+    // the vines whip out / sink back under the soil
+    for (const vv of [g.vineA, g.vineB]) {
+      if (!vv) continue;
+      this.acts.push({
+        update: (dt2) => {
+          vv.rise = Math.max(0, vv.rise - dt2 * 2.6);
+          vv.life += dt2;
+          this.layVine(vv, this.helixSampler(vv.model.position.x, 0, CFG.VG_LIFT * vv.rise + 0.6, vv.model.position.z, vv.r, vv.turns, vv.phase + vv.life), 1, 0.02, vv.life);
+          if (vv.rise <= 0.02) { this.removeVine(vv); return false; }
+          return true;
+        }
+      });
+    }
+    this.killPoints(g.dust);
+    if (g.owner && g.owner.local && mode === 'timeout') UI.toast('The vine let go', 900);
+  },
+  removeVine(v) { if (v) G.scene.remove(v.model); },
+  throwVineGrab(dir) {
+    const g = this.grab; if (!g || g.phase !== 'hold') return false;
+    const e = g.owner, v = g.victim;
+    const d = dir.clone().normalize();
+    d.y = Math.max(d.y, 0.28); d.normalize().multiplyScalar(CFG.VG_THROW_SPEED);
+    g.phase = 'whip';
+    // whip: snap the coil out along the throw, then clean up
+    let wt = 0;
+    this.acts.push({
+      update: (dt) => {
+        wt += dt;
+        const spread = 1 + wt * 7;
+        g.theta += dt * 14;
+        for (const [vv, off] of [[g.vineA, 0], [g.vineB, Math.PI]]) {
+          if (!vv) continue;
+          vv.life += dt;
+          this.layVine(vv, (i, out) => {
+            const u = i / 15;
+            return out.set(
+              g.base.x + d.x * u * spread + Math.cos(g.theta + off + u * 3) * 0.3 * (1 - u),
+              CFG.VG_LIFT * (1 - u * 0.4) + d.y * u * spread * 0.6,
+              g.base.z + d.z * u * spread + Math.sin(g.theta + off + u * 3) * 0.3 * (1 - u));
+          }, 1, 0, vv.life);
+        }
+        if (wt > 0.45) { this.endGrab(g, 'throw'); return false; }
+        return true;
+      }
+    });
+    // damage + the launch: 'airthrow' plays the knock-back anim even while locked
+    v.vel.copy(d); v.grounded = false;
+    Game.dealDamage(e, v, CFG.VG_THROW_DMG, 'airthrow', e.pos);
+    VFX.gustBurst(v.pos, 1.6);
+    SFX.whoosh && SFX.whoosh();
+    SFX.thud && SFX.thud({ x: v.pos.x, y: v.pos.y, z: v.pos.z });
+    if (e.local) Net.sendAbility({ kind: 'vt', d: [+d.x.toFixed(2), +d.y.toFixed(2), +d.z.toFixed(2)], t: v.id });
+    return true;
+  },
+
+  /* ─────────── V — SPORES ─────────── */
+  castSpores(e) {
+    if (!this.canCast(e, 'spores', CFG.SPO_COST, 'spores')) return;
+    // who is caught? (chi scales +10 per extra bender inside the radius)
+    const caught = [];
+    for (const x of G.entities) {
+      if (x === e || !x.alive || x.state === 'ko') continue;
+      if (x.team >= 0 && e.team >= 0 && x.team === e.team) continue;
+      if (x.kind === 'dummy' && G.mode !== 'training') continue;
+      if (Math.hypot(x.pos.x - e.pos.x, x.pos.z - e.pos.z) <= CFG.SPO_RADIUS) caught.push(x);
+    }
+    const cost = CFG.SPO_COST + Math.max(0, caught.length - 1) * CFG.SPO_EXTRA;
+    if (e.chi < cost) { if (e.local) UI.flashChi(); return; }
+    e.chi -= cost; e.cds.spores = CFG.SPO_CD;
+    this.castAnim(e, 0.7);
+    const p = new THREE.Vector3(e.pos.x, 0, e.pos.z);
+    this.acts.push(this.makeSporeField(e, p, caught));
+    if (e.local) Net.sendAbility({ kind: 'sp', p: [+p.x.toFixed(2), 0, +p.z.toFixed(2)] });
+    SFX.rockRise({ x: p.x, y: 0, z: p.z });
+  },
+  makeSporeField(e, p, caught, net) {
+    const vines = [];
+    const spots = [new THREE.Vector3(p.x, 0, p.z)];
+    for (const v of caught) spots.push(new THREE.Vector3(v.pos.x, 0, v.pos.z));
+    for (let i = 0; i < 3 && spots.length < 7; i++) {
+      const a = Math.random() * Math.PI * 2, r = 1.5 + Math.random() * 3.2;
+      spots.push(new THREE.Vector3(p.x + Math.cos(a) * r, 0, p.z + Math.sin(a) * r));
+    }
+    for (const s of spots) {
+      const vv = this.spawnVine(s, 0.3, 1.1);
+      if (vv) vines.push({ v: vv, flowers: [] });
+    }
+    const S = {
+      t: 0, e, p: p.clone(), caught, vines, tickT: 0.9, wrapped: false, net: !!net,
+      pts: this.makePoints(500, 0xd8f0c8, 0.11),
+      update: (dt) => {
+        S.t += dt;
+        // vines rise; each grows 2 flowers that bloom with a random color
+        for (const grp of S.vines) {
+          const vv = grp.v;
+          vv.rise = Math.min(1, vv.rise + dt * 1.0); vv.life += dt;
+          this.layVine(vv, this.helixSampler(vv.model.position.x, 0, 2.0, vv.model.position.z, vv.r, vv.turns, vv.phase + S.t * 0.2), vv.rise, 0.07, S.t);
+          if (vv.rise > 0.75 && grp.flowers.length < 2) {
+            const fl = this.makeFlower();
+            if (fl) {
+              const col = new THREE.Color(CHLORO_PALETTE[(Math.random() * CHLORO_PALETTE.length) | 0]);
+              for (const m of fl.tintables) m.color.lerp(col, 0.88);
+              fl.model.position.set(vv.model.position.x, 1.45 + Math.random() * 0.45, vv.model.position.z);
+              fl.model.rotation.y = Math.random() * Math.PI * 2;
+              fl.model.scale.setScalar(0.7 + Math.random() * 0.35);
+              fl.bloom = 0; fl.sporeT = Math.random() * 0.3;
+              fl.model.visible = true;
+              G.scene.add(fl.model);
+              grp.flowers.push(fl);
+            }
+          }
+          for (const fl of grp.flowers) {
+            // bloom: petals from closed (−35° base / −40° tip) to open, with overshoot
+            if (fl.bloom < 1) {
+              fl.bloom = Math.min(1, fl.bloom + dt / 1.1);
+              const b = fl.bloom;
+              const o = b < 0.8 ? (b / 0.8) : 1 + Math.sin(((b - 0.8) / 0.2) * Math.PI) * 0.14;
+              for (const pb of fl.petals) {
+                const closed = pb.name.endsWith('Tip') ? -0.7 : -0.61;
+                pb.rotation.x = closed * (1 - o);
+              }
+            }
+            fl.sporeT -= dt;
+            if (fl.bloom >= 0.55 && fl.sporeT <= 0) {
+              fl.sporeT = 0.15;
+              const wp = new THREE.Vector3(); fl.model.getWorldPosition(wp);
+              this.puff(S.pts, wp.x, wp.y + 0.12, wp.z,
+                (Math.random() * 2 - 1) * 0.9, 0.8 + Math.random() * 1.2, (Math.random() * 2 - 1) * 0.9, 1.3 + Math.random());
+              if (fl.tintables[0]) S.pts.material.color.copy(fl.tintables[0].color).lerp(new THREE.Color(0xffffff), 0.4);
+            }
+          }
+        }
+        this.stepPoints(S.pts, dt, 0.35, 0.93);
+        // brief root wrap on the caught benders (2 s), then they struggle free
+        if (!S.wrapped && S.t > 0.55) {
+          S.wrapped = true;
+          for (const v of S.caught) {
+            if (!v.alive || v.state === 'ko') continue;
+            v.__chloroSpore = true;
+            v.vel.set(0, 0, 0);
+            v.setState('impaled', true);
+            if (v.animator) v.animator.play('spinair', { fade: 0.14, restart: true });
+            if (v.local) UI.toast('ROOTS GRIP YOU — SPORES!', 1400);
+          }
+        }
+        if (S.wrapped && S.t > 2.2) {
+          for (const v of S.caught) {
+            if (v.__chloroSpore) {
+              v.__chloroSpore = false;
+              if (v.alive && v.state === 'impaled') { v.setState('idle'); v.vel.y = -1.2; v.grounded = false; }
+            }
+          }
+        }
+        // THE SPORES: 50 HP across the 7 s — caster's client is authoritative
+        if (!S.net && S.t > 0.9 && S.t < CFG.SPO_TIME - 0.4) {
+          S.tickT -= dt;
+          if (S.tickT <= 0) {
+            S.tickT += 1;
+            const per = CFG.SPO_DMG / (CFG.SPO_TIME - 1.3);
+            for (const v of S.caught) {
+              if (v.alive && v.state !== 'ko' && Math.hypot(v.pos.x - S.p.x, v.pos.z - S.p.z) <= CFG.SPO_RADIUS + 0.8) {
+                Game.dealDamage(S.e, v, per, 'oxygen', null);
+              }
+            }
+          }
+        }
+        // wilt at the end
+        const fade = S.t > CFG.SPO_TIME - 1.2 ? Math.max(0, (CFG.SPO_TIME - S.t) / 1.2) : 1;
+        if (fade < 1) {
+          for (const grp of S.vines) {
+            grp.v.model.position.y = -0.35 * (1 - fade);
+            for (const fl of grp.flowers) fl.model.rotation.z = (1 - fade) * 0.5;
+          }
+        }
+        if (S.t >= CFG.SPO_TIME) { this.endSpores(S); return false; }
+        if (!S.e.alive && S.t > 0.6) { this.endSpores(S); return false; }
+        return true;
+      }
+    };
+    return S;
+  },
+  endSpores(S) {
+    for (const grp of S.vines) {
+      this.removeVine(grp.v);
+      for (const fl of grp.flowers) G.scene.remove(fl.model);
+    }
+    this.killPoints(S.pts);
+    for (const v of S.caught) {
+      if (v.__chloroSpore) {
+        v.__chloroSpore = false;
+        if (v.alive && v.state === 'impaled') { v.setState('idle'); v.vel.y = -1.2; v.grounded = false; }
+      }
+    }
+  },
+
+  /* ─────────── Q — THORN GRIP ─────────── */
+  castThornGrip(e) {
+    if (!this.canCast(e, 'thorngrip', CFG.TG_COST, 'thorngrip')) return;
+    const { target } = this.aimEntity(e, CFG.TG_RANGE, 'THORN GRIP NEEDS A TARGET');
+    if (!target) return;
+    e.chi -= CFG.TG_COST; e.cds.thorngrip = CFG.TG_CD;
+    if (e.faceAim) e.faceAim();
+    this.castAnim(e, 0.45);
+    const p = new THREE.Vector3(target.pos.x, 0, target.pos.z);
+    this.acts.push(this.makeThornGrip(e, p, target, false));
+    if (e.local) Net.sendAbility({ kind: 'tg', p: [+p.x.toFixed(2), 0, +p.z.toFixed(2)], t: target.id });
+    SFX.rockRise({ x: p.x, y: 0, z: p.z });
+  },
+  makeThornGrip(e, p, target, net) {
+    const th = this.makeThorn();
+    const vines = [];
+    for (let i = 0; i < 2; i++) { const vv = this.spawnVine(p, 0.34, 1.4); if (vv) vines.push(vv); }
+    const S = {
+      t: 0, phase: 'rise', net: !!net, e, target, hitDone: false, th, vines, p: p.clone(),
+      update: (dt) => {
+        S.t += dt;
+        if (S.th) {
+          S.th.riseY = Math.min(-0.12, S.th.riseY + dt * 4.6);      // jabs up out of the soil
+          S.th.model.position.set(S.p.x, S.th.riseY, S.p.z);
+          S.th.model.visible = true;
+          if (S.th.tip) S.th.tip.rotation.x = -0.5 + Math.sin(S.t * 9) * 0.25 * Math.min(1, S.t * 2);
+        }
+        for (const vv of S.vines) {
+          vv.rise = Math.min(1, vv.rise + dt * 1.6); vv.life += dt;
+          this.layVine(vv, this.helixSampler(S.p.x, 0.15, 1.15, S.p.z, 0.34, vv.turns, vv.phase + S.t * 0.5), vv.rise, 0.03, S.t);
+        }
+        const valid = S.target && S.target.alive && S.target.state !== 'ko' && G.entities.includes(S.target);
+        if (!valid) { this.endThorn(S); return false; }
+        if (S.phase === 'rise' && S.t > 0.3) {
+          S.phase = 'grip';
+          S.target.__chloroThorn = true;
+          S.target.vel.set(0, 0, 0);
+          S.target.setState('impaled', true);
+          if (S.target.animator) S.target.animator.play('spinair', { fade: 0.14, restart: true });
+          if (S.target.local) UI.toast('THORN GRIP!', 1100);
+        }
+        if (S.phase === 'grip') {
+          // hold the body on the thorn, then drag it back under
+          const k = 1 - Math.pow(0.0005, dt);
+          S.target.pos.x += (S.p.x - S.target.pos.x) * k; S.target.pos.z += (S.p.z - S.target.pos.z) * k;
+          S.target.pos.y += (Math.max(0.15, S.target.pos.y) - S.target.pos.y) * k * 0.6;
+          S.target.vel.set(0, 0, 0);
+          if (!S.hitDone) {
+            S.hitDone = true;
+            if (!S.net) {
+              Game.dealDamage(S.e, S.target, CFG.TG_DMG, 'thorngrip', S.e.pos);
+              SFX.slash({ x: S.p.x, y: 1, z: S.p.z });
+            }
+          }
+          if (S.t > 0.3 + CFG.TG_HOLD) S.phase = 'sink';
+        }
+        if (S.phase === 'sink') {
+          const sink = Math.min(1, (S.t - 0.3 - CFG.TG_HOLD) / 0.7);
+          if (S.th) S.th.model.position.y = -0.12 - sink * 1.5;
+          for (const vv of S.vines) vv.rise = Math.max(0, vv.rise - dt * 2.2);
+          if (S.target.__chloroThorn) {
+            S.target.pos.y = Math.max(0.05, S.target.pos.y - dt * 1.6);
+            if (sink >= 1) {
+              S.target.__chloroThorn = false;
+              if (S.target.alive && S.target.state === 'impaled') { S.target.setState('idle'); S.target.vel.y = -0.6; S.target.grounded = false; }
+            }
+          }
+          if (sink >= 1) { this.endThorn(S); return false; }
+        }
+        if (!S.e.alive && S.t > 0.4) { this.endThorn(S); return false; }
+        return true;
+      }
+    };
+    return S;
+  },
+  endThorn(S) {
+    const t = S.target;
+    if (t && t.__chloroThorn) {
+      t.__chloroThorn = false;
+      if (t.alive && t.state === 'impaled') { t.setState('idle'); t.vel.y = -0.8; t.grounded = false; }
+    }
+    if (S.th) this.removeVine(S.th);
+    for (const vv of S.vines) this.removeVine(vv);
+  },
+
+  /* ─────────── B — REVERSE PHOTOSYNTHESIS ───────────
+     B tap (while the flower is up) = a quick solar BLAST at the aim;
+     B held = the continuous BEAM until release. */
+  castSunflower(e) {
+    if (this.sun) {
+      if (this.sun.e === e && this.sun.energy > 0) {          // B pressed again → the beam begins
+        this.sun.beamDown = true;
+        this.sun.beamHeldFor = 0;
+        this.sunStartBeam(this.sun, e);
+      } else if (e.local) UI.toast('Your sunflower already blooms', 1000);
+      return;
+    }
+    if (!this.canCast(e, 'sunflower', CFG.SF_COST, 'sunflower')) return;
+    e.chi -= CFG.SF_COST; e.cds.sunflower = CFG.SF_CD;
+    this.castAnim(e, 0.8);
+    const fwd = new THREE.Vector3(Math.sin(e.yaw), 0, Math.cos(e.yaw));
+    const base = new THREE.Vector3(e.pos.x + fwd.x * 1.9, 0, e.pos.z + fwd.z * 1.9);
+    const S = this.makeSunflower(e, base, false);
+    this.acts.push(S); this.sun = S;
+    if (e.local) Net.sendAbility({ kind: 'sf', p: [+base.x.toFixed(2), 0, +base.z.toFixed(2)] });
+    SFX.rockRise({ x: base.x, y: 0, z: base.z });
+  },
+  makeSunflower(e, base, net) {
+    const stalk = this.spawnVine(base, 0.16, 0.4);
+    const sun = this.makeSun();
+    const S = {
+      e, base: base.clone(), net: !!net, stalk: stalk, sun, t: 0, energy: CFG.SF_ENERGY, height: 0,
+      beamOn: false, beamMesh: null, beamMesh2: null, beamAcc: 0,
+      blasts: [], bloom: 0, headYaw: e.yaw, pts: null, dead: 0,
+      update: (dt) => {
+        S.t += dt;
+        // the stalk grows to 2.6 m
+        S.height = Math.min(2.6, S.height + dt * (S.height < 0.3 ? 4.5 : 2.2));
+        if (S.stalk) {
+          S.stalk.rise = Math.min(1, S.stalk.rise + dt * 0.9); S.stalk.life += dt;
+          this.layVine(S.stalk, (i, out) => {
+            const u = i / 15;
+            return out.set(S.base.x + Math.sin(u * 2.2 + S.t * 0.7) * 0.09 * u, S.height * u, S.base.z + Math.cos(u * 1.9 + S.t * 0.5) * 0.09 * u);
+          }, S.stalk.rise, 0.02, S.t);
+        }
+        if (S.sun) {
+          S.sun.model.visible = true;
+          S.sun.model.position.set(S.base.x, S.height, S.base.z);
+          // bloom + scale-in (the head is ~2.4× life size — a big bloom)
+          if (S.bloom < 1) {
+            S.bloom = Math.min(1, S.bloom + dt / 1.0);
+            const sc = 2.1 * (0.25 + 0.75 * Math.min(1, S.bloom * 1.4));
+            S.sun.model.scale.setScalar(sc);
+            const b = S.bloom;
+            for (const pb of S.sun.petBones) {
+              const closed = pb.name.includes('Outer') ? -1.19 : pb.name.includes('Mid') ? -1.08 : -0.94;
+              pb.rotation.x = closed * (1 - b);
+            }
+          }
+          // the head turns to watch the aim point
+          const aim = CamCtl.aimTargetPoint(this._aimV2, CFG.SF_RANGE).clone();
+          const dx = aim.x - S.base.x, dz = aim.z - S.base.z;
+          const wantYaw = Math.atan2(dx, dz);
+          let dy = wantYaw - S.headYaw;
+          while (dy > Math.PI) dy -= Math.PI * 2;
+          while (dy < -Math.PI) dy += Math.PI * 2;
+          S.headYaw += dy * Math.min(1, dt * 6);
+          if (S.sun.head) {
+            const dist = Math.max(0.5, Math.hypot(dx, dz));
+            const wantPitch = Math.atan2(aim.y - (S.height + 0.5), dist);
+            S.sun.head.rotation.set(wantPitch * 0.5, S.headYaw, 0);
+          }
+          // the charge glow: yellow core pulse, brighter while the beam runs
+          if (S.sun.discMat) {
+            if (!S.sun.discMat.emissive) S.sun.discMat.emissive = new THREE.Color(0xffe25e);
+            S.sun.discMat.emissive.setHex(0xffe25e);
+            S.sun.discMat.emissiveIntensity = (S.energy > 0 ? 1 : 0.15) * (0.7 + 0.5 * Math.sin(S.t * 5.2)) * (S.beamOn ? 1.6 : 1);
+          }
+          // ambient pollen drift
+          if (S.energy > 0) {
+            S.pts = S.pts || this.makePoints(160, 0xffe97a, 0.08);
+            if (Math.random() < dt * 30) {
+              this.puff(S.pts, S.base.x + (Math.random() * 2 - 1) * 0.7, S.height + 0.4 + (Math.random() * 2 - 1) * 0.5, S.base.z + (Math.random() * 2 - 1) * 0.7,
+                (Math.random() * 2 - 1) * 0.35, 0.25 + Math.random() * 0.4, (Math.random() * 2 - 1) * 0.35, 1.6);
+            }
+            this.stepPoints(S.pts, dt, 0.15, 0.96);
+          }
+        }
+        // blasts in flight
+        for (let i = S.blasts.length - 1; i >= 0; i--) {
+          const b = S.blasts[i];
+          b.t += dt;
+          b.mesh.position.addScaledVector(b.dir, CFG.SF_BLAST_SPEED * dt);
+          if (S.pts && Math.random() < dt * 40) this.puff(S.pts, b.mesh.position.x, b.mesh.position.y, b.mesh.position.z, 0, 0.2, 0, 0.5);
+          const hit = this.blastHit(b);
+          if (hit || b.t > 2.2) {
+            this.blastBoom(b, hit);
+            G.scene.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.material.dispose();
+            S.blasts.splice(i, 1);
+          }
+        }
+        // the beam
+        if (S.beamOn) this.beamTick(S, dt);
+        // done: energy spent → the flower wilts and sinks
+        if (S.energy <= 0 && !S.beamOn && S.blasts.length === 0 && S.t > 1.2) {
+          S.dead += dt;
+          const w = Math.min(1, S.dead / 1.1);
+          if (S.sun) S.sun.model.rotation.z = w * 0.55;
+          if (S.stalk) S.stalk.model.position.y = -w * 0.9;
+          if (w >= 1) { this.sunCleanup(S); return false; }
+        }
+        if (!S.e.alive) { this.sunCleanup(S); return false; }
+        return true;
+      }
+    };
+    if (S.sun) { S.sun.model.visible = false; G.scene.add(S.sun.model); }
+    return S;
+  },
+  sunFireBlast(S, dir) {
+    if (S.energy < CFG.SF_BLAST_USE) return false;
+    S.energy -= CFG.SF_BLAST_USE;
+    const origin = new THREE.Vector3(S.base.x, S.height + 0.55, S.base.z);
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10),
+      new THREE.MeshBasicMaterial({ color: 0xffe25e, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+    mesh.position.copy(origin);
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10),
+      new THREE.MeshBasicMaterial({ color: 0xffc94d, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false }));
+    mesh.add(halo);
+    G.scene.add(mesh);
+    S.blasts.push({ mesh, dir: dir.clone().normalize(), t: 0, owner: S.e });
+    SFX.fireballCast && SFX.fireballCast({ x: origin.x, y: origin.y, z: origin.z });
+    if (S.e.local) Net.sendAbility({ kind: 'sb', o: [+origin.x.toFixed(2), +origin.y.toFixed(2), +origin.z.toFixed(2)], tp: [+(origin.x + dir.x * 20).toFixed(2), +(origin.y + dir.y * 20).toFixed(2), +(origin.z + dir.z * 20).toFixed(2)] });
+    return true;
+  },
+  blastHit(b) {
+    for (const x of G.entities) {
+      if (x === b.owner || !x.alive || x.state === 'ko') continue;
+      if (x.team >= 0 && b.owner.team >= 0 && x.team === b.owner.team) continue;
+      const d = Math.hypot(x.pos.x - b.mesh.position.x, (x.pos.y + 1.0) - b.mesh.position.y, x.pos.z - b.mesh.position.z);
+      if (d < 1.0) return x;
+    }
+    if (b.mesh.position.y <= 0.08) return 'ground';
+    if (Math.hypot(b.mesh.position.x, b.mesh.position.z) > CITY_HALF) return 'ground';
+    return null;
+  },
+  blastBoom(b, hit) {
+    const at = b.mesh.position.clone();
+    VFX.explode(at, 0.9);
+    SFX.explosion({ x: at.x, y: at.y, z: at.z }, 0.9);
+    addShake && addShake(0.22);
+    // AoE 50 damage + knockback + the knock-back ANIMATION ('repulse' kind) —
+    // damage only from the caster's own client; visuals everywhere
+    if (b.owner.local || (b.owner.kind === 'bot' && G.isMatchHost)) {
+      for (const x of G.entities) {
+        if (!x.alive || x.state === 'ko' || x === b.owner) continue;
+        if (x.team >= 0 && b.owner.team >= 0 && x.team === b.owner.team) continue;
+        const d = Math.hypot(x.pos.x - at.x, (x.pos.y + 1.0) - at.y, x.pos.z - at.z);
+        if (d < 2.4) Game.dealDamage(b.owner, x, CFG.SF_BLAST_DMG, 'repulse', at);
+      }
+    }
+    void hit;
+  },
+  sunStartBeam(S, e) {
+    if (S.beamOn || S.energy <= 0) return;
+    S.beamOn = true;
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffe25e, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+    const mat2 = new THREE.MeshBasicMaterial({ color: 0xfff7c0, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false });
+    S.beamMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 1, 8, 1, true), mat);
+    S.beamMesh2 = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 1, 8, 1, true), mat2);
+    S.beamMesh.frustumCulled = false; S.beamMesh2.frustumCulled = false;
+    G.scene.add(S.beamMesh); G.scene.add(S.beamMesh2);
+    S.beamAcc = 0;
+    if (e && e.local) {
+      const o = new THREE.Vector3(S.base.x, S.height + 0.55, S.base.z);
+      Net.sendAbility({ kind: 'sbo', on: 1, o: [+o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2)], d: [0, -1, 0] });
+    }
+  },
+  sunStopBeam(S, e) {
+    if (!S.beamOn) return;
+    S.beamOn = false;
+    for (const m of [S.beamMesh, S.beamMesh2]) {
+      if (m) { G.scene.remove(m); m.geometry.dispose(); m.material.dispose(); }
+    }
+    S.beamMesh = S.beamMesh2 = null;
+    if (e && e.local) Net.sendAbility({ kind: 'sbo', on: 0 });
+  },
+  beamTick(S, dt) {
+    if (S.energy <= 0) { this.sunStopBeam(S, S.e && S.e.local ? S.e : null); return; }
+    S.energy -= CFG.SF_BEAM_USE * dt;
+    if (S.beamDown) S.beamHeldFor = (S.beamHeldFor || 0) + dt;
+    S.beamAcc += dt;
+    if (S.beamAcc >= 1) { S.beamAcc -= 1; this.beamDamage(S); }
+    // geometry: from the flower core along the camera aim
+    const origin = new THREE.Vector3(S.base.x, S.height + 0.55, S.base.z);
+    const dir = CamCtl.aimDir3(this._beamV).clone().normalize();
+    SFX.infernoLoop && SFX.infernoLoop({ x: origin.x, y: origin.y, z: origin.z }, dt);   // sustained solar roar
+    let len = CFG.SF_RANGE;
+    if (dir.y < -0.02) { const tt = -origin.y / dir.y; if (tt > 0.5 && tt < len) len = tt; }
+    const end = origin.clone().addScaledVector(dir, len);
+    const mid = origin.clone().addScaledVector(dir, len / 2);
+    const flick = 1 + Math.sin(S.t * 31) * 0.14;
+    for (const m of [S.beamMesh, S.beamMesh2]) {
+      if (!m) continue;
+      m.position.copy(mid);
+      m.quaternion.setFromUnitVectors(this._Y, dir);
+      m.scale.set(flick, len, flick);
+    }
+    if (S.pts && Math.random() < dt * 55) {
+      this.puff(S.pts, end.x, end.y, end.z, (Math.random() * 2 - 1) * 2.2, Math.random() * 2, (Math.random() * 2 - 1) * 2.2, 0.6);
+    }
+  },
+  beamDamage(S) {
+    if (!(S.e.local || (S.e.kind === 'bot' && G.isMatchHost))) return;
+    const origin = new THREE.Vector3(S.base.x, S.height + 0.55, S.base.z);
+    const dir = CamCtl.aimDir3(this._beamV).clone().normalize();
+    for (const x of G.entities) {
+      if (x === S.e || !x.alive || x.state === 'ko') continue;
+      if (x.team >= 0 && S.e.team >= 0 && x.team === S.e.team) continue;
+      if (x.kind === 'dummy' && G.mode !== 'training') continue;
+      const rel = new THREE.Vector3(x.pos.x - origin.x, (x.pos.y + 1.0) - origin.y, x.pos.z - origin.z);
+      const t = rel.dot(dir);
+      if (t < 0 || t > CFG.SF_RANGE) continue;
+      if (rel.addScaledVector(dir, -t).length() < 1.0) Game.dealDamage(S.e, x, CFG.SF_BEAM_DPS, 'stream', x.pos);
+    }
+  },
+  sunCleanup(S) {
+    if (this.sun === S) this.sun = null;
+    this.sunStopBeam(S, S.e && S.e.local ? S.e : null);
+    for (const b of S.blasts) { G.scene.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.material.dispose(); }
+    S.blasts.length = 0;
+    this.killPoints(S.pts);
+    if (S.stalk) this.removeVine(S.stalk);
+    if (S.sun) { G.scene.remove(S.sun.model); }
+  },
+
+  /* ─────────── E — ROOT SHIELD ─────────── */
+  castRootShield(e) {
+    if (this.shield && this.shield.e === e) { this.endShield(this.shield, 'drop'); return; }   // re-tap: drop it
+    if (this.shield) return;
+    if (!this.canCast(e, 'rootshield', CFG.RSH_COST, 'rootshield')) return;
+    e.chi -= CFG.RSH_COST;
+    this.castAnim(e, 0.6);
+    const sh = { e, hp: CFG.RSH_HP, t: 0, vines: [], over: null, pts: null };
+    // the damage SOAK: wrap applyDamage while the shield lives
+    const origApply = e.applyDamage.bind(e);
+    e.__chloroOrigApply = origApply;
+    e.applyDamage = (amount, fromId, kind, fromPos) => {
+      const s = Chloro.shield;
+      if (!s || s.e !== e || s.hp <= 0) return origApply(amount, fromId, kind, fromPos);
+      s.hp -= amount;
+      VFX.dmgNumber(e.pos, amount, '#9fe8a8');
+      if (e.local) UI.updateHUD();
+      sh.pts = sh.pts || Chloro.makePoints(140, 0x8fd06a, 0.09);
+      if (Math.random() < 0.6) {
+        Chloro.puff(sh.pts, e.pos.x + (Math.random() * 2 - 1) * 0.9, e.pos.y + 0.4 + Math.random() * 1.4, e.pos.z + (Math.random() * 2 - 1) * 0.9,
+          (Math.random() * 2 - 1) * 1.4, 1.2, (Math.random() * 2 - 1) * 1.4, 0.7);
+      }
+      if (s.hp <= 0) Chloro.endShield(s, 'break');
+      return;   // the shield ate it
+    };
+    // movement lock: the roots hold the bender in place
+    if (!e.__chloroOrigPin) { e.__chloroOrigPin = e.pinnedNow; e.pinnedNow = () => true; }
+    for (let i = 0; i < 3; i++) {
+      const vv = this.spawnVine(new THREE.Vector3(e.pos.x, 0, e.pos.z), 1.02, 1.55);
+      if (vv) { vv.phase = (i / 3) * Math.PI * 2; sh.vines.push(vv); }
+    }
+    sh.pts = this.makePoints(140, 0x8fd06a, 0.09);
+    // a soft living glow
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(CFG.RSH_RADIUS + 0.35, 20, 14),
+      new THREE.MeshBasicMaterial({ color: 0x7fe08a, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    dome.position.set(e.pos.x, e.pos.y + 1.0, e.pos.z);
+    G.scene.add(dome); sh.over = dome;
+    this.shield = sh;
+    this.acts.push({
+      update: (dt) => {
+        sh.t += dt;
+        if (!e.alive || !G.entities.includes(e)) { Chloro.endShield(sh, 'silent'); return false; }
+        for (const vv of sh.vines) {
+          vv.rise = Math.min(1, vv.rise + dt * 1.3); vv.life += dt;
+          Chloro.layVine(vv, Chloro.helixSampler(e.pos.x, 0, 2.15, e.pos.z, 1.02, vv.turns, vv.phase + sh.t * 0.55), vv.rise, 0.045, sh.t);
+        }
+        if (sh.over) {
+          sh.over.position.set(e.pos.x, e.pos.y + 1.0, e.pos.z);
+          sh.over.material.opacity = 0.08 + 0.045 * (0.5 + 0.5 * Math.sin(sh.t * 3));
+        }
+        Chloro.stepPoints(sh.pts, dt, 0.5, 0.94);
+        if (sh.t >= CFG.RSH_MAX_T) { Chloro.endShield(sh, 'drop'); return false; }
+        return true;
+      }
+    });
+    if (e.local) Net.sendAbility({ kind: 'rs', on: 1 });
+    SFX.rockRise({ x: e.pos.x, y: 0, z: e.pos.z });
+    if (e.local) UI.toast('ROOT SHIELD — you cannot move while it holds', 1600);
+  },
+  endShield(sh, mode) {
+    if (this.shield !== sh) return;
+    this.shield = null;
+    const e = sh.e;
+    if (e.__chloroOrigPin) { e.pinnedNow = e.__chloroOrigPin; e.__chloroOrigPin = null; }
+    if (e.__chloroOrigApply) { e.applyDamage = e.__chloroOrigApply; e.__chloroOrigApply = null; }
+    for (const vv of sh.vines) this.removeVine(vv);
+    if (sh.over) { G.scene.remove(sh.over); sh.over.geometry.dispose(); sh.over.material.dispose(); }
+    this.killPoints(sh.pts);
+    e.cds.rootshield = CFG.RSH_CD;
+    if (e.local) Net.sendAbility({ kind: 'rs', on: 0 });
+    if (mode === 'break') {
+      SFX.explosion({ x: e.pos.x, y: e.pos.y + 1, z: e.pos.z }, 0.7);
+      VFX.dust({ x: e.pos.x, y: 1, z: e.pos.z }, { x: 0, y: 1.5, z: 0 }, 1.2, 1.4);
+      if (e.local) UI.toast('Your root shield broke!', 1200);
+    } else if (mode === 'drop' && e.local) {
+      SFX.whoosh && SFX.whoosh();
+    }
+  },
+
+  /* ════════════════ remote replication ════════════════ */
+  NET: {
+    vg(m, e) {
+      if (!Chloro.needP(m)) return;
+      const base = new THREE.Vector3(m.p[0], 0, m.p[2]);
+      const victim = m.t ? G.entities.find((x) => x.id === m.t) : null;
+      if (victim) {
+        victim.__chloroGrabbed = true;
+        victim.vel.set(0, 0, 0);
+        victim.setState('impaled', true);
+        if (victim.animator) victim.animator.play('spinair', { fade: 0.14, restart: true });
+      }
+      Chloro.grab = {
+        owner: e, victim, base, phase: 'rise', t: 0, holdT: 0, tickT: 1,
+        vineA: Chloro.spawnVine(base, 0.46, 2.0), vineB: Chloro.spawnVine(base, 0.34, 1.25), theta: 0,
+      };
+      SFX.rockRise({ x: base.x, y: 0, z: base.z });
+    },
+    vt(m, e) {
+      if (!Chloro.needArr(m.d)) return;
+      const victim = m.t ? G.entities.find((x) => x.id === m.t) : null;
+      if (victim && victim.alive) {
+        victim.vel.set(m.d[0], m.d[1], m.d[2]);
+        victim.grounded = false;
+        if (victim.__chloroGrabbed) {
+          victim.__chloroGrabbed = false;
+          if (victim.state === 'impaled') victim.setState('idle');
+        }
+      }
+      const g = Chloro.grab;
+      if (g) {
+        const d = new THREE.Vector3(m.d[0], m.d[1], m.d[2]);
+        Chloro.grab = null;
+        let wt = 0;
+        Chloro.acts.push({
+          update: (dt) => {
+            wt += dt;
+            const spread = 1 + wt * 7;
+            for (const [vv, off] of [[g.vineA, 0], [g.vineB, Math.PI]]) {
+              if (!vv) continue;
+              vv.life += dt;
+              Chloro.layVine(vv, (i, out) => {
+                const u = i / 15;
+                return out.set(g.base.x + d.x * u * spread, CFG.VG_LIFT * (1 - u * 0.4) + d.y * u * spread * 0.6, g.base.z + d.z * u * spread);
+              }, 1, 0, vv.life);
+            }
+            if (wt > 0.45) { Chloro.endGrab(g, 'throw'); return false; }
+            return true;
+          }
+        });
+      }
+    },
+    vgp(m, e) {
+      const victim = m && m.t ? G.entities.find((x) => x.id === m.t) : null;
+      if (victim && victim.__chloroGrabbed) {
+        victim.__chloroGrabbed = false;
+        if (victim.alive && victim.state === 'impaled') { victim.setState('idle'); victim.vel.y = -1.5; victim.grounded = false; }
+      }
+      if (Chloro.grab) Chloro.endGrab(Chloro.grab, 'timeout');
+    },
+    sp(m, e) {
+      if (!Chloro.needP(m)) return;
+      const p = new THREE.Vector3(m.p[0], 0, m.p[2]);
+      const caught = [];
+      for (const x of G.entities) {
+        if (x === e || !x.alive || x.state === 'ko') continue;
+        if (x.team >= 0 && e.team >= 0 && x.team === e.team) continue;
+        if (Math.hypot(x.pos.x - p.x, x.pos.z - p.z) <= CFG.SPO_RADIUS) caught.push(x);
+      }
+      Chloro.acts.push(Chloro.makeSporeField(e, p, caught, true));
+      SFX.rockRise({ x: p.x, y: 0, z: p.z });
+    },
+    tg(m, e) {
+      if (!Chloro.needP(m)) return;
+      const p = new THREE.Vector3(m.p[0], 0, m.p[2]);
+      const target = m.t ? G.entities.find((x) => x.id === m.t) : null;
+      Chloro.acts.push(Chloro.makeThornGrip(e, p, target, true));
+      SFX.rockRise({ x: p.x, y: 0, z: p.z });
+    },
+    sf(m, e) {
+      if (!Chloro.needP(m)) return;
+      const base = new THREE.Vector3(m.p[0], 0, m.p[2]);
+      const S = Chloro.makeSunflower(e, base, true);
+      Chloro.acts.push(S); Chloro.sun = S;
+      SFX.rockRise({ x: base.x, y: 0, z: base.z });
+    },
+    sb(m, e) {
+      const S = Chloro.sun;
+      if (!S || !Chloro.needArr(m.o) || !Chloro.needArr(m.tp)) return;
+      if (S.energy >= CFG.SF_BLAST_USE) {
+        S.energy -= CFG.SF_BLAST_USE;
+        const o = new THREE.Vector3(m.o[0], m.o[1], m.o[2]);
+        const tp = new THREE.Vector3(m.tp[0], m.tp[1], m.tp[2]);
+        const dir = tp.sub(o).normalize();
+        const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10),
+          new THREE.MeshBasicMaterial({ color: 0xffe25e, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+        mesh.position.copy(o);
+        G.scene.add(mesh);
+        S.blasts.push({ mesh, dir, t: 0, owner: e });
+        SFX.fireballCast && SFX.fireballCast({ x: o.x, y: o.y, z: o.z });
+      }
+    },
+    sbo(m, e) {
+      const S = Chloro.sun;
+      if (!S) return;
+      if (m.on) { if (!S.beamOn) Chloro.sunStartBeam(S, null); }
+      else Chloro.sunStopBeam(S, null);
+    },
+    rs(m, e) {
+      if (!e) return;
+      if (m.on) {
+        if (e.__chloroRemoteShield) return;
+        const vines = [];
+        for (let i = 0; i < 3; i++) {
+          const vv = Chloro.spawnVine(new THREE.Vector3(e.pos.x, 0, e.pos.z), 1.02, 1.55);
+          if (vv) { vv.phase = (i / 3) * Math.PI * 2; vines.push(vv); }
+        }
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(CFG.RSH_RADIUS + 0.35, 20, 14),
+          new THREE.MeshBasicMaterial({ color: 0x7fe08a, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+        G.scene.add(dome);
+        e.__chloroRemoteShield = { vines, dome };
+      } else if (e.__chloroRemoteShield) {
+        const R = e.__chloroRemoteShield;
+        for (const vv of R.vines) Chloro.removeVine(vv);
+        if (R.dome) { G.scene.remove(R.dome); R.dome.geometry.dispose(); R.dome.material.dispose(); }
+        e.__chloroRemoteShield = null;
+      }
+    },
+  },
+  needP(m) { return m && Array.isArray(m.p) && m.p.length >= 3; },
+  needArr(a) { return Array.isArray(a) && a.length >= 2; },
+
+  /* remote root shields ride the peer's position */
+  updateRemoteShield(e, dt) {
+    const R = e.__chloroRemoteShield;
+    if (!R || !R.vines) return;
+    for (const vv of R.vines) {
+      vv.rise = Math.min(1, vv.rise + dt * 1.3); vv.life = (vv.life || 0) + dt;
+      this.layVine(vv, this.helixSampler(e.pos.x, 0, 2.15, e.pos.z, 1.02, vv.turns, vv.phase + vv.life * 0.55), vv.rise, 0.045, vv.life);
+    }
+    if (R.dome) R.dome.position.set(e.pos.x, e.pos.y + 1.0, e.pos.z);
+  },
+
+  /* ════════════════ per-frame driver (hooked in frameBody) ════════════════ */
+  update(dt) {
+    if (G.mode !== 'match' && G.mode !== 'training') {
+      if (this.acts.length || this.grab || this.sun || this.shield) this.clearAll();
+      return;
+    }
+    if (this.ready && this._pendingCast) this.flushPending();
+    this.bindTap();
+    if (this.grab) this.vineGrabTick(this.grab, dt);
+    for (let i = this.acts.length - 1; i >= 0; i--) {
+      const a = this.acts[i];
+      let alive = false;
+      try { alive = a.update(dt); } catch (err) { console.error('[chloro]', err); }
+      if (!alive) this.acts.splice(i, 1);
+    }
+    for (const e of G.entities) {
+      if (!e.local && e.__chloroRemoteShield) this.updateRemoteShield(e, dt);
+    }
+  },
+
+  bindTap() {
+    if (this._tapBound) return;
+    this._tapBound = true;
+    // E while the ROOT SHIELD is up drops it — the game's onAbility gate runs
+    // canAct() which the movement-lock itself blocks, so the shield would
+    // otherwise be impossible to release. The RSH_CD set by endShield makes
+    // the game's own follow-up cast attempt a no-op, whichever order they run.
+    addEventListener('keydown', (ev) => {
+      if (ev.code !== 'KeyE' || ev.repeat) return;
+      const t = ev.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      const me = G.me, sh = this.shield;
+      if (me && me.alive && me.elem === 'plant' && sh && sh.e === me) this.endShield(sh, 'drop');
+    }, { capture: true });
+    for (const id of ['ab-e', 'tb-e']) {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('pointerdown', () => {
+        const me = G.me, sh = this.shield;
+        if (me && me.alive && me.elem === 'plant' && sh && sh.e === me) this.endShield(sh, 'drop');
+      }, { capture: true });
+    }
+    // tap anywhere (outside the UI) while holding a captive → THROW that way
+    addEventListener('pointerdown', (ev) => {
+      const g = this.grab;
+      if (!g || g.phase !== 'hold' || !g.owner || !g.owner.local) return;
+      const t = ev.target;
+      if (t && t.closest && t.closest('#hud,#menu,#chat,#topbar,button,.ab,.tbtn,input,textarea')) return;
+      const ndc = new THREE.Vector2((ev.clientX / innerWidth) * 2 - 1, -(ev.clientY / innerHeight) * 2 + 1);
+      const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, G.camera);
+      this.throwVineGrab(ray.ray.direction);
+    }, { capture: true });
+    // SPACE quick-throws too (mirrors the air bubble's throw)
+    addEventListener('keydown', (ev) => {
+      const g = this.grab;
+      if (!g || g.phase !== 'hold' || !g.owner || !g.owner.local) return;
+      if (ev.code !== 'Space') return;
+      this.throwVineGrab(CamCtl.aimDir3(new THREE.Vector3()).clone());
+    }, { capture: true });
+  },
+
+  clearAll() {
+    if (this.grab) this.endGrab(this.grab, 'silent');
+    if (this.sun) this.sunCleanup(this.sun);
+    if (this.shield) this.endShield(this.shield, 'silent');
+    this.acts.length = 0;
+    for (const e of G.entities) {
+      if (e.__chloroGrabbed) { e.__chloroGrabbed = false; if (e.state === 'impaled') e.setState('idle'); }
+      if (e.__chloroSpore) { e.__chloroSpore = false; if (e.state === 'impaled') e.setState('idle'); }
+      if (e.__chloroThorn) { e.__chloroThorn = false; if (e.state === 'impaled') e.setState('idle'); }
+      if (e.__chloroRemoteShield) Chloro.NET.rs({ on: 0 }, e);
+      if (e.__chloroOrigPin) { e.pinnedNow = e.__chloroOrigPin; e.__chloroOrigPin = null; }
+      if (e.__chloroOrigApply) { e.applyDamage = e.__chloroOrigApply; e.__chloroOrigApply = null; }
+    }
+  },
+};
+
+// the plant element preloads its grove the moment it is picked
+const _chloroOrigSetLabels = UI.setElemLabels.bind(UI);
+UI.setElemLabels = function (elem) {
+  _chloroOrigSetLabels(elem);
+  if (elem === 'plant') Chloro.ensureAssets();
+};
+
+window.ELEM = { Chloro, G, Game, VFX, Net, UI, CFG, CamCtl, Input, Bot, DIFF, RTCSession, CombinedSession, LocalSession, OnlineSession, retargetGameClipsToAvatar, createAvatarCharacterModel, loadAvatarGLTF, ElemPreview, Voice, SFX, CityKit, TimeOfDay, Ambience, PropDamage, WaterFX, Lake, Fracture, BuildingDamage, LampGlow, GameFeel, SecondaryMotion, Trails, Impact, Electric, CityTraffic, CITY_HALF, buildCityIntoScene, applyCityArena, restoreArena, loadCityMapForPublic, groundColorAt, cityRoadPaintAt };
 
 
 </script>
