@@ -11203,6 +11203,7 @@ async function loadCharacter(onProgress) {
   const animJobs = [['firetrail', FT_ANIM_URI], ['rockslam', RS_ANIM_URI]];
   for (const [name, uri] of animJobs) {
     try {
+      await frame();   // v6.1: paint between jobs — heavy decode/retarget bursts froze rAF on slower devices
       const bin = Uint8Array.from(atob(uri.split('base64,')[1]), (c) => c.charCodeAt(0)).buffer;
       const gl = await new Promise((res, rej) => loader.parse(bin, '', res, rej));
       const rc = retargetAnimClip(gl, { scene: gltf.scene }, name);
@@ -11216,6 +11217,7 @@ async function loadCharacter(onProgress) {
     const dbin = Uint8Array.from(atob(DEATH_ANIM_URI.split('base64,')[1]), (c) => c.charCodeAt(0)).buffer;
     const dgl = await new Promise((res, rej) => loader.parse(dbin, '', res, rej));
     for (let di = 0; di < dgl.animations.length; di++) {
+      await frame();   // v6.1: paint between retargets
       const raw = String(dgl.animations[di].name || ('death' + di)).toLowerCase().replace(/[^a-z]/g, '').replace('death', '') || String(di);
       const rc = retargetAnimClip(dgl, { scene: gltf.scene }, 'death_' + raw, di);
       if (rc) clips['death_' + raw] = rc;
@@ -11233,6 +11235,7 @@ async function loadCharacter(onProgress) {
     for (const srcName of Object.keys(FLIGHT_MAP)) {
       const fi = fgl.animations.findIndex((a) => a.name === srcName);
       if (fi < 0) continue;
+      await frame();   // v6.1: paint between retargets
       const rc = retargetAnimClip(fgl, { scene: gltf.scene }, FLIGHT_MAP[srcName], fi);
       if (rc) clips[FLIGHT_MAP[srcName]] = rc;
     }
@@ -17604,6 +17607,12 @@ const Game = {
         if (document.hidden) return;
         const stalled = performance.now() - lastFrame > 3000 || this._gpuDead;
         if (!stalled) { if (deadT) { deadT = 0; UI.setNetOverlay(null); } return; }
+        // BOOT TOLERANCE (v6.1): the model-parse / animation-retarget phases are
+        // long CPU bursts that legitimately freeze rAF on slower devices — the
+        // watchdog must never reload mid-boot (that caused the endless
+        // loading-screen spiral: stall → reload → stall → reload → frozen).
+        // Only a genuinely dead GPU context may recover during boot.
+        if (!document.getElementById('loading').classList.contains('hidden') && !this._gpuDead) { deadT = 0; return; }
         deadT++;
         if (deadT === 1) { UI.setNetOverlay('Recovering…'); window.dispatchEvent(new Event('resize')); }
         else if (deadT >= 5) {
