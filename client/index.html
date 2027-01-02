@@ -12690,7 +12690,7 @@ class Entity {
     else aimDir = CamCtl.aimDir3(_v1);
     let best = null, bestScore = 1e9;
     for (const e of G.entities) {
-      if (e === this || !e.alive || e.state === 'bubbled') continue;
+      if (e === this || !e.alive || e.state === 'bubbled' || e.__chloroShieldUp) continue;   // CHLOROKINESIS: a rooted shield cannot be picked up
       if (e.team >= 0 && e.team === this.team) continue;
       if (e.kind === 'dummy' && G.mode !== 'training') continue;
       _v2.set(e.pos.x - this.pos.x, (e.pos.y + 1.0) - (this.pos.y + 1.0), e.pos.z - this.pos.z);
@@ -16938,7 +16938,7 @@ const UI = {
     bind('tb-c', () => Game.onMobileAbility('spikes'));
     bind('tb-v', () => Game.onMobileAbility('levitate'));
     // G — ELEMENT STREAM: a valve, not an aimed cast — tap toggles it at once
-    bind('tb-g', () => { G.mobileArmed = null; UI.setArmed(null); Game.onAbility('stream'); });
+    bind('tb-g', () => { if (G.me && G.me.elem === 'plant') { Game.onMobileAbility('stream'); return; } G.mobileArmed = null; UI.setArmed(null); Game.onAbility('stream'); });
     // H — FLIGHT (v5.2): the same toggle as the keyboard key; Fire & Air only
     bind('tb-fly', () => Game.onFlightKey());
     // THROW button: HOLD to charge a bigger fling — release throws. The R and Q
@@ -19153,7 +19153,7 @@ const Game = {
       if (!B.victim || !B.victim.alive || B.victim.state !== 'wbubbled') {
         B.victim = null;
         for (const e of G.entities) {
-          if (e === a || !e.alive || e.state === 'bubbled' || e.state === 'wbubbled' || e.state === 'ko') continue;
+          if (e === a || !e.alive || e.state === 'bubbled' || e.state === 'wbubbled' || e.state === 'ko' || e.__chloroShieldUp) continue;   // CHLOROKINESIS: a rooted shield cannot be imprisoned
           if (e.team >= 0 && e.team === a.team) continue;
           if (e.kind === 'dummy' && G.mode !== 'training') continue;
           if (Math.hypot(e.pos.x - B.x, e.pos.y + 1.0 - B.y, e.pos.z - B.z) < CFG.WT_RADIUS * 0.92) {
@@ -20196,7 +20196,8 @@ const Game = {
   AIR_SLOTS: { fireball: 'gust', kick: 'cyclone', inferno: 'tornado', wall: 'airshield' },
   onAbility(slot) {
     if (G.me && (G.mode === 'match' || G.mode === 'training') && !G.paused && this.canAct()) {
-      if (G.me.pinnedNow && G.me.pinnedNow()) return;   // frozen / stunned / impaled / slammed: the body answers to nobody
+      if (G.me.pinnedNow && G.me.pinnedNow() && !(G.me.elem === 'plant' && slot === 'wall' && Chloro.shield && Chloro.shield.e === G.me)) return;   // frozen / stunned / impaled / slammed — CHLOROKINESIS: E still reaches the shield toggle
+
       // THE SHIELD STANCE: while the element bubble is up BOTH hands hold the
       // dome — no other ability can be used until it is released (E again) or
       // broken
@@ -22550,6 +22551,7 @@ const Chloro = {
     let target = null, best = 1.7;
     for (const x of G.entities) {
       if (x === e || !x.alive || x.state === 'ko' || x.state === 'impaled') continue;
+      if (x.__chloroShieldUp) continue;   // a rooted shield cannot be gripped by vines
       if (x.team >= 0 && e.team >= 0 && x.team === e.team) continue;
       if (x.kind === 'dummy' && G.mode !== 'training') continue;
       const d = Math.hypot(x.pos.x - aim.x, x.pos.z - aim.z);
@@ -22743,7 +22745,10 @@ const Chloro = {
     VFX.gustBurst(v.pos, 1.6);
     SFX.whoosh && SFX.whoosh();
     SFX.thud && SFX.thud({ x: v.pos.x, y: v.pos.y, z: v.pos.z });
-    if (e.local) Net.sendAbility({ kind: 'vt', d: [+d.x.toFixed(2), +d.y.toFixed(2), +d.z.toFixed(2)], t: v.id, c: +c01.toFixed(2) });
+    if (e.local) {
+      Net.sendAbility({ kind: 'vt', d: [+d.x.toFixed(2), +d.y.toFixed(2), +d.z.toFixed(2)], t: v.id, c: +c01.toFixed(2) });
+      if (G.touch) { G.mobileArmed = null; UI.setArmed(null); }
+    }
     return true;
   },
   vineFlightTick(g, dt) {
@@ -22820,7 +22825,7 @@ const Chloro = {
     }
     // THE FIELD: the whole ability area is carpeted in blooming flowers
     const field = [];
-    const N_FIELD = 42;
+    const N_FIELD = 56;
     for (let i = 0; i < N_FIELD; i++) {
       const fl = this.makeFlower();
       if (!fl) break;
@@ -22830,7 +22835,7 @@ const Chloro = {
       const r = Math.sqrt(Math.random()) * (CFG.SPO_RADIUS - 0.6);
       fl.model.position.set(p.x + Math.cos(a) * r, 0.02, p.z + Math.sin(a) * r);
       fl.model.rotation.y = Math.random() * Math.PI * 2;
-      fl.model.scale.setScalar(0.55 + Math.random() * 0.35);
+      fl.model.scale.setScalar(0.7 + Math.random() * 0.45);
       fl.bloom = 0; fl.bloomDelay = Math.random() * 1.5;
       fl.sporeT = 1.2 + Math.random() * 1.6;
       fl.model.visible = true;
@@ -22839,7 +22844,7 @@ const Chloro = {
     }
     const S = {
       t: 0, e, p: p.clone(), caught, vines, field, tickT: 1.0, pinned: false, net: !!net,
-      pts: this.makeSpores(900, 0xd8f0c8, 0.2),
+      pts: this.makeSpores(1000, 0xd8f0c8, 0.2),
       update: (dt) => {
         S.t += dt;
         // the grab: pin everyone caught ONCE, right at the start, and hold them
@@ -23109,18 +23114,38 @@ const Chloro = {
               pb.rotation.x = closed * (1 - b);
             }
           }
-          // the head turns to watch the aim point
-          const aim = CamCtl.aimTargetPoint(this._aimV2, CFG.SF_RANGE).clone();
-          const dx = aim.x - S.base.x, dz = aim.z - S.base.z;
-          const wantYaw = Math.atan2(dx, dz);
-          let dy = wantYaw - S.headYaw;
-          while (dy > Math.PI) dy -= Math.PI * 2;
-          while (dy < -Math.PI) dy += Math.PI * 2;
-          S.headYaw += dy * Math.min(1, dt * 6);
-          if (S.sun.head) {
-            const dist = Math.max(0.5, Math.hypot(dx, dz));
-            const wantPitch = Math.atan2(aim.y - (S.height + 0.5), dist);
-            S.sun.head.rotation.set(wantPitch * 0.5, S.headYaw, 0);
+          // the head turns to watch the aim point — and TILTS OVER to face the
+          // exact shot direction the moment a blast fires or the beam runs
+          let shotDir = null, snap = 6;
+          if (S.beamOn) { shotDir = CamCtl.aimDir3(this._beamV).clone().normalize(); snap = 14; }
+          else if (S.headShot) {
+            S.headShot.t += dt;
+            if (S.headShot.t > 0.75) S.headShot = null;
+            else { shotDir = S.headShot.dir; snap = 14; }
+          }
+          if (shotDir) {
+            const wy = Math.atan2(shotDir.x, shotDir.z);
+            let dy = wy - S.headYaw;
+            while (dy > Math.PI) dy -= Math.PI * 2;
+            while (dy < -Math.PI) dy += Math.PI * 2;
+            S.headYaw += dy * Math.min(1, dt * snap);
+            if (S.sun.head) {
+              const wp = Math.atan2(shotDir.y, Math.max(0.4, Math.hypot(shotDir.x, shotDir.z)));
+              S.sun.head.rotation.set(wp, S.headYaw, 0);   // full tilt into the shot
+            }
+          } else {
+            const aim = CamCtl.aimTargetPoint(this._aimV2, CFG.SF_RANGE).clone();
+            const dx = aim.x - S.base.x, dz = aim.z - S.base.z;
+            const wantYaw = Math.atan2(dx, dz);
+            let dy = wantYaw - S.headYaw;
+            while (dy > Math.PI) dy -= Math.PI * 2;
+            while (dy < -Math.PI) dy += Math.PI * 2;
+            S.headYaw += dy * Math.min(1, dt * 6);
+            if (S.sun.head) {
+              const dist = Math.max(0.5, Math.hypot(dx, dz));
+              const wantPitch = Math.atan2(aim.y - (S.height + 0.5), dist);
+              S.sun.head.rotation.set(wantPitch * 0.5, S.headYaw, 0);
+            }
           }
           // the charge glow: yellow core pulse, brighter while the beam runs
           if (S.sun.discMat) {
@@ -23171,6 +23196,8 @@ const Chloro = {
   sunFireBlast(S, dir) {
     if (S.energy < CFG.SF_BLAST_USE) return false;
     S.energy -= CFG.SF_BLAST_USE;
+    // the head tilts to face the shot as it fires
+    S.headShot = { dir: dir.clone().normalize(), t: 0 };
     const origin = new THREE.Vector3(S.base.x, S.height + 0.55, S.base.z);
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10),
       new THREE.MeshBasicMaterial({ color: 0xffe25e, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -23245,6 +23272,7 @@ const Chloro = {
     // geometry: from the flower core along the camera aim
     const origin = new THREE.Vector3(S.base.x, S.height + 0.55, S.base.z);
     const dir = CamCtl.aimDir3(this._beamV).clone().normalize();
+    S.headShot = { dir: dir.clone(), t: 0 };   // the head stays tilted into the beam
     SFX.infernoLoop && SFX.infernoLoop({ x: origin.x, y: origin.y, z: origin.z }, dt);   // sustained solar roar
     let len = CFG.SF_RANGE;
     if (dir.y < -0.02) { const tt = -origin.y / dir.y; if (tt > 0.5 && tt < len) len = tt; }
@@ -23323,14 +23351,50 @@ const Chloro = {
         // STATIC cage: the six arches and two rings keep their angles — they
         // follow the bender's position (jump/fall), never rotate or spin
         Chloro.layCage(e, sh.vines, sh.t);
+        Chloro.updateShieldHud(sh);
         Chloro.stepPoints(sh.pts, dt, 0.5, 0.94);
         if (sh.t >= CFG.RSH_MAX_T) { Chloro.endShield(sh, 'drop'); return false; }
         return true;
       }
     });
-    if (e.local) Net.sendAbility({ kind: 'rs', on: 1 });
+    if (e.local) {
+      Net.sendAbility({ kind: 'rs', on: 1 });
+      // MOBILE FLOW (mirrors every other shield): the cast auto-deselects the
+      // button — tap E again + tap the screen to lower it
+      if (G.touch) { G.mobileArmed = null; UI.setArmed(null); }
+    }
+    // GRAB IMMUNITY: a rooted bender cannot be picked up (air bubble, water
+    // prison, another plant's vines) — the game scans skip this flag
+    e.__chloroShieldUp = true;
     SFX.rockRise({ x: e.pos.x, y: 0, z: e.pos.z });
     if (e.local) UI.toast('ROOT SHIELD — you cannot move while it holds', 1600);
+  },
+  /* SHIELD HP READOUT — left side of the screen, right under the stamina bar,
+     mirroring the HUD bars' look; lives only while the shield is up */
+  ensureShieldHud() {
+    if (this._shieldHud) return this._shieldHud;
+    const host = document.querySelector('.hud-topleft');
+    if (!host) return null;
+    const wrap = document.createElement('div');
+    wrap.id = 'chloro-shield-hud';
+    wrap.style.cssText = 'margin-top:6px;display:flex;align-items:center;gap:8px;';
+    wrap.innerHTML = '<div class="bar hp" style="height:12px;flex:1;position:relative;overflow:hidden;background:rgba(20,30,24,0.72);border:1px solid #3f6a4b;border-radius:7px;">'
+      + '<div id="chloro-shield-fill" class="fill" style="width:100%;height:100%;background:linear-gradient(90deg,#3fae4e,#b8f0a8);"></div>'
+      + '<span id="chloro-shield-text" class="bar-text" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:0.62rem;font-weight:800;color:#dff5e2;text-shadow:0 1px 2px rgba(0,0,0,0.7);white-space:nowrap;"></span></div>';
+    host.appendChild(wrap);
+    this._shieldHud = { wrap, fill: wrap.querySelector('#chloro-shield-fill'), text: wrap.querySelector('#chloro-shield-text') };
+    return this._shieldHud;
+  },
+  updateShieldHud(sh) {
+    if (!sh || !sh.e || !sh.e.local) return;
+    const hud = this.ensureShieldHud();
+    if (!hud) return;
+    const frac = Math.max(0, Math.min(1, sh.hp / CFG.RSH_HP));
+    hud.fill.style.width = (frac * 100).toFixed(1) + '%';
+    hud.text.textContent = 'ROOT SHIELD ' + Math.max(0, Math.ceil(sh.hp));
+  },
+  removeShieldHud() {
+    if (this._shieldHud) { this._shieldHud.wrap.remove(); this._shieldHud = null; }
   },
   /* ── ROOT SHIELD CAGE ── a static woven sphere of physical vines: six
      meridian arches (front / back / sides — each rises out of the soil on one
@@ -23375,8 +23439,10 @@ const Chloro = {
     const e = sh.e;
     if (e.__chloroOrigPin) { e.pinnedNow = e.__chloroOrigPin; e.__chloroOrigPin = null; }
     if (e.__chloroOrigApply) { e.applyDamage = e.__chloroOrigApply; e.__chloroOrigApply = null; }
+    e.__chloroShieldUp = false;
     for (const vv of sh.vines) this.removeVine(vv);
     this.killPoints(sh.pts);
+    this.removeShieldHud();
     e.cds.rootshield = CFG.RSH_CD;
     if (e.local) Net.sendAbility({ kind: 'rs', on: 0 });
     if (mode === 'break') {
@@ -23524,24 +23590,11 @@ const Chloro = {
   bindTap() {
     if (this._tapBound) return;
     this._tapBound = true;
-    // E while the ROOT SHIELD is up drops it — the game's onAbility gate runs
-    // canAct() which the movement-lock itself blocks, so the shield would
-    // otherwise be impossible to release. The RSH_CD set by endShield makes
-    // the game's own follow-up cast attempt a no-op, whichever order they run.
-    addEventListener('keydown', (ev) => {
-      if (ev.code !== 'KeyE' || ev.repeat) return;
-      const t = ev.target;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      const me = G.me, sh = this.shield;
-      if (me && me.alive && me.elem === 'plant' && sh && sh.e === me) this.endShield(sh, 'drop');
-    }, { capture: true });
-    for (const id of ['ab-e', 'tb-e']) {
-      const el = document.getElementById(id);
-      if (el) el.addEventListener('pointerdown', () => {
-        const me = G.me, sh = this.shield;
-        if (me && me.alive && me.elem === 'plant' && sh && sh.e === me) this.endShield(sh, 'drop');
-      }, { capture: true });
-    }
+    // THE ROOT SHIELD now toggles through the NORMAL armed flow exactly like
+    // every other element's shield: arm E → tap the screen → it appears (and
+    // the button auto-deselects); arm E again → tap the screen → it drops.
+    // The patch on Game.onAbility's pinnedNow guard is what lets the rooted
+    // bender's E through — no bypass listeners needed here anymore.
     // MOBILE THROW: tapping the G ability button while a captive is held is a
     // throw too (hold the button to wind up damage 50 → 65, release to hurl
     // toward the aim) — so button → target → button always works
