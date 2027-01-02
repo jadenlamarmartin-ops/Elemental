@@ -1416,7 +1416,7 @@ const CFG = {
   SPO_COST: 50, SPO_EXTRA: 10, SPO_RADIUS: 10.5, SPO_TIME: 7, SPO_DMG: 50, SPO_CD: 7,
   TG_COST: 50, TG_DMG: 50, TG_CD: 2, TG_HOLD: 2.0, TG_RANGE: 16,
   SF_COST: 150, SF_CD: 15, SF_ENERGY: 100, SF_BLAST_USE: 10, SF_BEAM_USE: 7, SF_BLAST_DMG: 50, SF_BEAM_DPS: 35, SF_RANGE: 26, SF_BLAST_SPEED: 26,
-  RSH_COST: 60, RSH_HP: 150, RSH_CD: 10, RSH_RADIUS: 1.25, RSH_MAX_T: 12,
+  RSH_COST: 40, RSH_HP: 60, RSH_CD: 7.5, RSH_RADIUS: 1.25, RSH_MAX_T: 12,
   // V — WINDRIDE (the old "Levitate"; the code keeps the 'levitate' key): the air
   // starts circling around the bender first — that moving
   // air is what LIFTS them — then they hover high and siphon the air out of
@@ -2653,7 +2653,7 @@ const MOVE_INFO = {
     { k: 'sunflower', clip: 'float', dmg: () => CFG.SF_BLAST_DMG, cd: () => CFG.SF_CD, chi: () => CFG.SF_COST,
       name: 'REVERSE PHOTOSYNTHESIS', desc: 'A giant sunflower rises on a root stalk with 100 Solar Energy, its head following your aim. Tap B (or tap the screen) to fire a 50-damage blast (10 energy); hold B for a 35-damage-per-second beam (7 energy a second).' },
     { k: 'rootshield', clip: 'cast', dmg: () => 0, cd: () => CFG.RSH_CD, chi: () => CFG.RSH_COST,
-      name: 'ROOT SHIELD', desc: 'A woven cage of thick vines arcs over you from the front, back and sides and soaks 150 damage — but you cannot move until it drops, breaks or you tap E again.' },
+      name: 'ROOT SHIELD', desc: 'A woven cage of thick vines arcs over you from the front, back and sides and soaks 60 damage — tap E to raise it, tap E again to lower it. While it holds you cannot move.' },
   ],
   fire: [
     { k: 'fireball', clip: 'cast', dmg: () => CFG.FB_DMG, cd: () => CFG.FB_CD, chi: () => CFG.FB_COST,
@@ -16787,7 +16787,7 @@ const UI = {
       : ice
       ? { 'ab-q': ['Q', 10, 'FROST', 'icespikes'], 'ab-f': ['F', 80, 'ICE SPIKES', 'icespikes'], 'ab-c': ['C', 50, 'ICE SPIKE TRAIL', 'firetrail'], 'ab-x': ['X', 50, 'FROST NOVA', 'repulse'], 'ab-v': ['V', 100, 'ICE IMPALEMENT', 'icespikes'], 'ab-g': ['G', '5/s', 'ICE STREAM', 'stream'], 'ab-e': ['E', 40, 'ICE BUBBLE', 'airshield'] }
       : plant
-      ? { 'ab-q': ['Q', 50, 'THORN GRIP', 'thorngrip'], 'ab-v': ['V', 50, 'SPORES', 'spores'], 'ab-b': ['B', 150, 'SUN FLOWER', 'sunflower'], 'ab-g': ['G', 85, 'VINE GRAB', 'vinegrab'], 'ab-e': ['E', 60, 'ROOT SHIELD', 'rootshield'] }
+      ? { 'ab-q': ['Q', 50, 'THORN GRIP', 'thorngrip'], 'ab-v': ['V', 50, 'SPORES', 'spores'], 'ab-b': ['B', 150, 'SUN FLOWER', 'sunflower'], 'ab-g': ['G', 85, 'VINE GRAB', 'vinegrab'], 'ab-e': ['E', 40, 'ROOT SHIELD', 'rootshield'] }
       : { 'ab-q': ['Q', 20, 'FIREBALL', 'fireball'], 'ab-f': ['F', 40, 'FLAME KICK', 'kick'], 'ab-x': ['X', 40, 'REPULSE', 'repulse'], 'ab-b': ['B', 125, 'INFERNO', 'inferno'], 'ab-e': ['E', 40, 'FIRE BUBBLE', 'airshield'], 'ab-g': ['G', '5/s', 'FIRE STREAM', 'stream'], 'ab-c': ['C', 60, 'FIRE TRAIL', 'firetrail'] };
     for (const [id, [key, cost, label, ico]] of Object.entries(labels)) {
       const el = $(id);
@@ -22583,7 +22583,13 @@ const Chloro = {
       vine: this.spawnVine(base, 0.42, 2.2),   // ONE single vine — thorn-grip style
       theta: Math.random() * Math.PI * 2,
     };
-    if (e.local) Net.sendAbility({ kind: 'vg', p: [+base.x.toFixed(2), 0, +base.z.toFixed(2)], t: target.id });
+    if (e.local) {
+      Net.sendAbility({ kind: 'vg', p: [+base.x.toFixed(2), 0, +base.z.toFixed(2)], t: target.id });
+      // MOBILE FLOW: tap the button, then tap the target — that's the grab.
+      // Un-arm now so the follow-up tap is a clean THROW (no armed re-cast in
+      // the way), and the screen tap / G button both work to release.
+      if (G.touch && typeof G !== 'undefined') { G.mobileArmed = null; UI.setArmed(null); }
+    }
     SFX.rockRise({ x: base.x, y: 0, z: base.z });
     SFX.whoosh && SFX.whoosh();
   },
@@ -22600,8 +22606,11 @@ const Chloro = {
   vineWrapTick(g, dt) {
     const v = g.victim;
     const held = g.phase === 'hold';
-    // ONE vine, thorn-grip style: a tight helix wrapped around the whole body
-    // (feet → head). It wraps them standing, then rides up as they are lifted.
+    // ONE vine that stays ROOTED IN THE GROUND: a root flare rises out of the
+    // soil at the grab point and climbs all the way up to the suspended body,
+    // whose feet-to-head coil hangs at the vine's top (see the reference art —
+    // a twisted root pillar holding the target skybound). The connection to
+    // the ground never breaks while the target is held.
     const vv = g.vine;
     if (!vv) return;
     vv.rise = Math.min(1, vv.rise + dt * 1.15);
@@ -22609,12 +22618,35 @@ const Chloro = {
     // the charge squeeze: the coil visibly tightens as the throw winds up
     const chargeK = g.charging ? Math.min(1, g.chargeT / CFG.VG_CHARGE_T) : 0;
     const r = vv.r - 0.09 * chargeK;
-    const y0 = Math.max(0, v.pos.y - 0.15);
-    const y1 = v.pos.y + 1.62;
     g.theta += dt * (held ? 0.9 : 0.4);
-    this.layVine(vv, this.helixSampler(v.pos.x, y0, y1, v.pos.z, r, vv.turns, g.theta), vv.rise, held ? 0.04 : 0.085, g.t);
+    const b = g.base;
+    const wrapStart = 0.42;                     // bottom 42% = the grounded stem
+    const footY = Math.max(0, v.pos.y - 0.1);
+    this.layVine(vv, (i, out) => {
+      const u = i / 15;
+      if (u < wrapStart) {
+        // the grounded stem: flares out of the soil like a root mound, then
+        // climbs a gently bowed column up to the body's feet
+        const t = u / wrapStart;
+        const e = t * t * (3 - 2 * t);
+        const flare = (1 - e) * 0.55;           // root spread at the soil line
+        const fa = u * 9.4;                     // each root curls its own way
+        const bx = b.x + Math.cos(fa) * flare, bz = b.z + Math.sin(fa) * flare;
+        const bow = Math.sin(e * Math.PI) * 0.22;   // slight lean toward the body
+        const tx = b.x + (v.pos.x - b.x) * 0.35 + bow * 0.6;
+        const tz = b.z + (v.pos.z - b.z) * 0.35 + bow * 0.6;
+        const ty = Math.max(0.15, footY - 0.25);
+        const mx = bx + (tx - bx) * e, mz = bz + (tz - bz) * e;
+        const my = b.y + (ty - b.y) * e;
+        return out.set(mx + bow * Math.sin(e * 5) * 0.12, my, mz + bow * Math.cos(e * 5) * 0.12);
+      }
+      // the coil: feet → head wrap around the suspended body
+      const w = (u - wrapStart) / (1 - wrapStart);
+      const ang = g.theta + w * Math.PI * 2 * vv.turns * 0.62;
+      return out.set(v.pos.x + Math.cos(ang) * r, footY + 0.12 + w * 1.66, v.pos.z + Math.sin(ang) * r);
+    }, vv.rise, held ? 0.035 : 0.085, g.t);
     if (held) {
-      // the body floats inside the coil, gently rocked
+      // the body floats at the top of the root pillar, gently rocked
       const bob = Math.sin(g.t * 1.9) * 0.06;
       const k = 1 - Math.pow(0.00005, dt);
       v.pos.y += ((CFG.VG_LIFT + bob) - v.pos.y) * k;
@@ -22788,17 +22820,17 @@ const Chloro = {
     }
     // THE FIELD: the whole ability area is carpeted in blooming flowers
     const field = [];
-    const N_FIELD = 18;
+    const N_FIELD = 42;
     for (let i = 0; i < N_FIELD; i++) {
       const fl = this.makeFlower();
       if (!fl) break;
       const col = new THREE.Color(CHLORO_PALETTE[(Math.random() * CHLORO_PALETTE.length) | 0]);
       for (const m of fl.tintables) m.color.lerp(col, 0.88);
       const a = Math.random() * Math.PI * 2;
-      const r = Math.sqrt(Math.random()) * CFG.SPO_RADIUS;
+      const r = Math.sqrt(Math.random()) * (CFG.SPO_RADIUS - 0.6);
       fl.model.position.set(p.x + Math.cos(a) * r, 0.02, p.z + Math.sin(a) * r);
       fl.model.rotation.y = Math.random() * Math.PI * 2;
-      fl.model.scale.setScalar(0.5 + Math.random() * 0.3);
+      fl.model.scale.setScalar(0.55 + Math.random() * 0.35);
       fl.bloom = 0; fl.bloomDelay = Math.random() * 1.5;
       fl.sporeT = 1.2 + Math.random() * 1.6;
       fl.model.visible = true;
@@ -22807,7 +22839,7 @@ const Chloro = {
     }
     const S = {
       t: 0, e, p: p.clone(), caught, vines, field, tickT: 1.0, pinned: false, net: !!net,
-      pts: this.makeSpores(700, 0xd8f0c8, 0.2),
+      pts: this.makeSpores(900, 0xd8f0c8, 0.2),
       update: (dt) => {
         S.t += dt;
         // the grab: pin everyone caught ONCE, right at the start, and hold them
@@ -23046,7 +23078,7 @@ const Chloro = {
     SFX.rockRise({ x: base.x, y: 0, z: base.z });
   },
   makeSunflower(e, base, net) {
-    const stalk = this.spawnVine(base, 0.16, 0.4);
+    const stalk = this.spawnVine(base, 0.3, 0.4);
     const sun = this.makeSun();
     const S = {
       e, base: base.clone(), net: !!net, stalk: stalk, sun, t: 0, energy: CFG.SF_ENERGY, height: 0,
@@ -23069,7 +23101,7 @@ const Chloro = {
           // bloom + scale-in (the head is ~2.4× life size — a big bloom)
           if (S.bloom < 1) {
             S.bloom = Math.min(1, S.bloom + dt / 1.0);
-            const sc = 2.1 * (0.25 + 0.75 * Math.min(1, S.bloom * 1.4));
+            const sc = 3.1 * (0.25 + 0.75 * Math.min(1, S.bloom * 1.4));
             S.sun.model.scale.setScalar(sc);
             const b = S.bloom;
             for (const pb of S.sun.petBones) {
@@ -23508,6 +23540,24 @@ const Chloro = {
       if (el) el.addEventListener('pointerdown', () => {
         const me = G.me, sh = this.shield;
         if (me && me.alive && me.elem === 'plant' && sh && sh.e === me) this.endShield(sh, 'drop');
+      }, { capture: true });
+    }
+    // MOBILE THROW: tapping the G ability button while a captive is held is a
+    // throw too (hold the button to wind up damage 50 → 65, release to hurl
+    // toward the aim) — so button → target → button always works
+    for (const id of ['ab-g', 'tb-g']) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      el.addEventListener('pointerdown', () => {
+        const g = this.grab;
+        if (!g || g.phase !== 'hold' || !g.owner || !g.owner.local) return;
+        g.charging = true; g.chargeT = 0; g.chargeSrc = 'button';
+        g.chargeDir = CamCtl.aimDir3(new THREE.Vector3()).clone();
+      }, { capture: true });
+      el.addEventListener('pointerup', () => {
+        const g = this.grab;
+        if (!g || g.phase !== 'hold' || !g.owner || !g.owner.local || !g.charging || g.chargeSrc !== 'button') return;
+        this.throwVineGrab(g.chargeDir, g.chargeT / CFG.VG_CHARGE_T);
       }, { capture: true });
     }
     // remember the last game-screen tap — a sunflower blast fired by a tap
