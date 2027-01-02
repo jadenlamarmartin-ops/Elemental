@@ -1319,6 +1319,9 @@ const CFG = {
   // v7.0 FIRE COMBO: tap = 3-hit string (slash → sweep → palm impulse at these
   // action-time windows), hold ≥ FC_TAP_MAX = the charged palm lance instead
   FC_TAP_MAX: 0.34, FC_DUR: 1.35, FC_WIN: [[0.10, 0.30], [0.48, 0.72], [0.88, 1.18]], FC_DMG: [12, 14, 24],
+  // v7.1 FIRE FLIGHT — the VolumetricFireFlight spec: cruise/boost speeds,
+  // vertical speed, A/D turn rate, the 0.45 s takeoff, same accel family
+  FLY2_CRUISE: 14, FLY2_BOOST: 28, FLY2_VERT: 10, FLY2_TURN: 2.2, FLY2_TAKEOFF: 0.45, FLY2_ACCEL: 0.00004,
   INF_COST: 125, INF_DMG: 125, INF_CD: 20, INF_RANGE: 16.5, INF_HALF_ANGLE: 26,
   FT_COST: 60, FT_CD: 6, FT_DMG: 75, FT_TRIGGER: 1, FT_RADIUS: 2.2, FT_SPEED: 11, FT_RANGE: 18, FT_PATCH_TTL: 4,   // FIRE TRAIL (C): fast head, small AoE blast
   RS_COST: 100, RS_CD: 7, RS_DMG: 100, RS_RADIUS: 2.1, RS_RISE: 0.24, RS_HOLD: 0.2, RS_FALL: 0.13,   // ROCK QUAD SLAM (V): quick erupt → hover → slam
@@ -2433,10 +2436,13 @@ const Flight = {
     // once, then the hover takes over (see Flight.drive)
     e._flyDuo = Math.random() < 0.5 ? 'fly_a' : 'fly_b';
     e._flyEnterT = 0.45;
-    if (e.animator && e.animator.actions.levitate_enter) {
+    if (e.elem !== 'fire' && e.animator && e.animator.actions.levitate_enter) {
       e.animator.play('levitate_enter', { fade: 0.22 });
       e._flyEnterT = e.animator.actions.levitate_enter.getClip().duration;
     }
+    // v7.1 FIRE: the VolumetricFireFlight takeoff — both arms thrust DOWN, the
+    // body crouches, then the surge lifts off (procedural pose, applyFlyPose)
+    if (e.elem === 'fire') e._fly2T = CFG.FLY2_TAKEOFF;
     if (e.state !== 'jump') e.setState('jump');
     Net.sendAbility({ kind: 'flyon' });
     UI.toast(e.elem === 'fire' ? 'FLIGHT — the flames carry you (10 Chi/s)' : 'FLIGHT — the wind carries you (10 Chi/s)', 1800);
@@ -2447,7 +2453,7 @@ const Flight = {
     if (typeof VolFire !== 'undefined') VolFire.disposeJets(e);
     // v5.0: the uploaded three-point landing plays as the body touches down
     if (e.animator && e.animator.actions.land_3pt) e.animator.play('land_3pt', { fade: 0.2 });
-    if (e.char && e.char.model) { e.char.model.rotation.x = 0; e.char.model.rotation.z = 0; }
+    if (e.char && e.char.model) { e.char.model.rotation.x = 0; e.char.model.rotation.z = 0; e.char.model.position.y = 0; }
     if (Net.session) Net.sendAbility({ kind: 'flyoff' });
     if (why === 'chi' && e.local) UI.toast('Out of Chi — flight ends', 1300);
   },
@@ -2456,7 +2462,7 @@ const Flight = {
     e._flying = !!on;
     if (on && !e._flyDuo) e._flyDuo = Math.random() < 0.5 ? 'fly_a' : 'fly_b';   // v5.0
     if (!on && typeof VolFire !== 'undefined') VolFire.disposeJets(e);
-    if (!on && e.char && e.char.model) { e.char.model.rotation.x = 0; e.char.model.rotation.z = 0; }
+    if (!on && e.char && e.char.model) { e.char.model.rotation.x = 0; e.char.model.rotation.z = 0; e.char.model.position.y = 0; }
   },
   integrate(e, dt) {
     // flight physics: no gravity, arena containment, altitude ceiling
@@ -2467,6 +2473,7 @@ const Flight = {
     if (e.pos.y > CFG.FLY_MAX_H) { e.pos.y = CFG.FLY_MAX_H; e.vel.y = Math.min(0, e.vel.y); }
   },
   drive(e, dt, camF, camR, mv) {
+    if (e.elem === 'fire') { this.driveFire(e, dt); return; }   // v7.1: the fire flight spec
     // STRICTLY CAMERA-RELATIVE thrust: forward/back ride the camera's full 3D
     // orientation, strafe stays horizontal, Space/C own the vertical axis
     const aim = CamCtl.aimDir3(_fv1);
@@ -2506,6 +2513,75 @@ const Flight = {
       }
     }
     // drain: 10 Chi/s in the CONSOLIDATED 1 Hz tick — 500 Chi = 50 s of flight
+    e.drainChi(CFG.FLY_DRAIN * dt);
+    if (e._chiDrained || e.chi <= 0) { e._chiDrained = false; Flight.stop(e, 'chi'); return; }
+    if (e.pos.y <= CFG.FLY_MIN_H && e.vel.y <= 0 && !Input.keys.Space) { Flight.stop(e, 'land'); return; }
+    Flight.vfx(e, dt);
+  },
+  // v7.1 FIRE FLIGHT — the VolumetricFireFlight spec: cruise 14 / BOOST 28
+  // (Shift-left), Space climb · C drop, A/D TURN the bender, camera FOV kick
+  // on boost, hover bob, and the 0.45 s takeoff thrust-down
+  driveFire(e, dt) {
+    if ((e._fly2T || 0) > 0) {
+      // STAGE 1 — takeoff: the thrust-down beat, then the liftoff surge
+      e._fly2T -= dt;
+      const prog = 1 - Math.max(0, e._fly2T) / CFG.FLY2_TAKEOFF;
+      if (prog > 0.5) e.vel.y = lerp(e.vel.y, CFG.FLY2_VERT * 0.75, Math.min(1, dt * 6));
+      else e.vel.y *= Math.max(0, 1 - 6 * dt);
+      e.grounded = false;
+      const d = CamCtl.forwardFlat(_fv1);
+      e.yaw = angleLerp(e.yaw, Math.atan2(d.x, d.z), 1 - Math.pow(0.002, dt));
+      e.moveSpeed = 0;
+      if (e.state !== 'jump') e.setState('jump');
+      this.upkeepFire(e, dt);
+      return;
+    }
+    // STAGE 2 — flying: A/D TURN (the flight spec), W/S ride the camera ray
+    let turn = 0;
+    if (Input.keys.KeyA || Input.keys.ArrowLeft) turn += 1;
+    if (Input.keys.KeyD || Input.keys.ArrowRight) turn -= 1;
+    e.yaw += turn * CFG.FLY2_TURN * dt;
+    const boost = !!Input.keys.ShiftLeft;
+    const spd = boost ? CFG.FLY2_BOOST : CFG.FLY2_CRUISE;
+    const f = CamCtl.aimDir3(_fv1);
+    if (Math.abs(f.y) > 0.86) f.y = f.y > 0 ? 0.86 : -0.86;
+    const wish = _fv2.set(0, 0, 0);
+    if (Input.keys.KeyW || Input.keys.ArrowUp) wish.addScaledVector(f, 1);
+    if (Input.keys.KeyS || Input.keys.ArrowDown) wish.addScaledVector(f, -1);
+    if (Input.keys.Space) wish.y += 1;
+    if (Input.keys.KeyC || Input.keys.ControlLeft) wish.y -= 1;
+    const hasInput = wish.lengthSq() > 0.001;
+    if (hasInput) wish.normalize();
+    const k = 1 - Math.pow(CFG.FLY2_ACCEL, dt);
+    e.vel.x = lerp(e.vel.x, wish.x * spd, k);
+    e.vel.y = lerp(e.vel.y, wish.y > 0 ? CFG.FLY2_VERT : (wish.y < 0 ? -CFG.FLY2_VERT * 0.8 : 0), k);
+    e.vel.z = lerp(e.vel.z, wish.z * spd, k);
+    e.grounded = false;
+    e.moveSpeed = Math.hypot(e.vel.x, e.vel.z);
+    // the body FACES its motion and TILTS into it — deeper pitch on boost
+    if (e.moveSpeed > 1.2 || Math.abs(e.vel.y) > 1.2) {
+      e.yaw = angleLerp(e.yaw, Math.atan2(e.vel.x, e.vel.z), 1 - Math.pow(0.002, dt));
+    }
+    const m = e.char.model;
+    const fwd = _fv5.set(Math.sin(e.yaw), 0, Math.cos(e.yaw));
+    const horiz = e.vel.x * fwd.x + e.vel.z * fwd.z;
+    const pitchT = e.moveSpeed > 1.5 ? clamp(Math.atan2(-e.vel.y * 0.7, Math.max(1.5, Math.abs(horiz))) * (boost ? 1.35 : 1), -0.9, 0.9) : 0;
+    const rollT = clamp(-turn * (boost ? 0.55 : 0.38), -0.6, 0.6);
+    m.rotation.x += (pitchT - m.rotation.x) * Math.min(1, dt * 7);
+    m.rotation.z += (rollT - m.rotation.z) * Math.min(1, dt * 7);
+    // BOOST camera kick: the FOV breathes with speed
+    if (G.camera) {
+      const target = (G.camera.userData.baseFov || G.camera.fov) + (boost ? 9 : 0) + Math.min(4, e.moveSpeed * 0.16);
+      if (Math.abs(G.camera.fov - target) > 0.05) {
+        if (!G.camera.userData.baseFov) G.camera.userData.baseFov = G.camera.fov;
+        G.camera.fov += (target - G.camera.fov) * Math.min(1, dt * 5);
+        G.camera.updateProjectionMatrix();
+      }
+    }
+    if (e.state !== 'jump') e.setState('jump');
+    this.upkeepFire(e, dt);
+  },
+  upkeepFire(e, dt) {
     e.drainChi(CFG.FLY_DRAIN * dt);
     if (e._chiDrained || e.chi <= 0) { e._chiDrained = false; Flight.stop(e, 'chi'); return; }
     if (e.pos.y <= CFG.FLY_MIN_H && e.vel.y <= 0 && !Input.keys.Space) { Flight.stop(e, 'land'); return; }
@@ -2556,7 +2632,7 @@ const Flight = {
       if (!e.local) {
         Flight.vfx(e, dt);    // remote replicas: visuals ride their synced position
         // v5.0: remote bodies fly their own randomized forward/levitate set too
-        if (e.animator && (e._flyEnterT || 0) <= 0) {
+        if (e.elem !== 'fire' && e.animator && (e._flyEnterT || 0) <= 0) {   // v7.1: fire flies on the procedural pose
           const moving = Math.hypot(e.vel.x, e.vel.z) > 1.6 || Math.abs(e.vel.y) > 1.2;
           const key = moving ? (e._flyDuo || 'fly_a') : 'levitate_idle';
           if (e.animator.actions[key] && e.animator.actName !== key && e.animator.actName !== 'levitate_enter') e.animator.play(key, { fade: 0.3 });
@@ -9380,7 +9456,8 @@ const VFX = {
     if (G.world) {
       for (const b of G.world.braziers) {
         b.light.intensity = 12 + Math.sin(this.time * 11 + b.seed) * 2.4 + Math.sin(this.time * 23 + b.seed * 2) * 1.6;
-        const n = G.isMobile ? 1 : 2;
+        if (typeof VolFire !== 'undefined' && VolFire.ready && !b.vol) { b.vol = VolFire.makeWorldFlame(0.62); b.vol.position.set(b.x, b.y + 0.02, b.z); G.scene.add(b.vol); }   // v7.1: a real flame on every brazier
+        const n = b.vol ? 1 : (G.isMobile ? 1 : 2);
         for (let i = 0; i < n; i++) {
           _sp.x = b.x + rand(-0.28, 0.28); _sp.y = b.y + rand(0, 0.2); _sp.z = b.z + rand(-0.28, 0.28);
           _sv.x = rand(-0.4, 0.4); _sv.y = rand(1.6, 3.2); _sv.z = rand(-0.4, 0.4);
@@ -11551,6 +11628,12 @@ function createCharacterModel(tintHex, opts = {}) {
     if (b) bones[n] = b;
   }
   captureTPose(model);   // bind-pose snapshot BEFORE any mixer runs (shield T-pose)
+  // v7.1: capture each limb's BIND-pose world rotation — VolFire composes the
+  // stream-aim / flight poses from these (exact arm targeting, any clip)
+  for (const n of ['rightUpperArm', 'leftUpperArm', 'rightForearm', 'leftForearm', 'rightThigh', 'leftThigh', 'rightCalf', 'leftCalf']) {
+    const b = model.getObjectByName(n);
+    if (b) b.userData.bindWQ = b.getWorldQuaternion(new THREE.Quaternion());
+  }
   return { model, meshes, bones };
 }
 
@@ -12480,14 +12563,19 @@ class Entity {
       if (!ok) continue;
       hitN++;
       if (author) {
-        Game.dealDamage(this, e, dmg, 'kick', e.pos);
         e._burnT = CFG.BURN_TIME; e._burnAcc = 0; e._burnFrom = this.id;
         if (s === 2) {
+          // the FINAL hit is the ONLY one that launches — knockback + knockdown
+          Game.dealDamage(this, e, dmg, 'kick', e.pos);
           const push = _v2.set(e.pos.x - this.pos.x, 0, e.pos.z - this.pos.z).normalize();
           e.vel.x += push.x * 11; e.vel.z += push.z * 11; e.vel.y += 3.4; e.grounded = false;
           if (e.startHitReaction) e.startHitReaction('repulse', 2);
         } else {
-          e.vel.x += fwd.x * 3.5; e.vel.z += fwd.z * 3.5;
+          // hits 1-2: damage + get-hit stagger — the target HOLDS its ground
+          // until the string finishes, flinching on every beat
+          Game.dealDamage(this, e, dmg, 'combohit', null);
+          e._staggerT = 0.35;
+          e.vel.x *= 0.3; e.vel.z *= 0.3;
         }
       }
     }
@@ -13516,12 +13604,17 @@ class Entity {
   // client (victim-side authority). The flames also show on the peer's screen via
   // the snapshot's bn flag.
   tickBurn(dt) {
-    if (!this._burnT || this._burnT <= 0) return;
-    if (!this.alive) { this._burnT = 0; return; }
+    if (!this._burnT || this._burnT <= 0) {
+      if (this._burnVol) { G.scene.remove(this._burnVol); this._burnVol = null; }
+      return;
+    }
+    if (!this.alive) { this._burnT = 0; if (this._burnVol) { G.scene.remove(this._burnVol); this._burnVol = null; } return; }
+    if (typeof VolFire !== 'undefined' && VolFire.ready && !this._burnVol) { this._burnVol = VolFire.makeWorldFlame(0.5); G.scene.add(this._burnVol); }   // v7.1: a burning body WEARS real flames
+    if (this._burnVol) this._burnVol.position.set(this.pos.x, this.pos.y + 0.85, this.pos.z);
     this._burnT -= dt;
     this._burnAcc = (this._burnAcc || 0) + dt;
     // the flames ride the body while the burn lasts
-    if (Math.random() < dt * 22) {
+    if (Math.random() < dt * (this._burnVol ? 5 : 22)) {
       _sp.x = this.pos.x + rand(-0.35, 0.35); _sp.y = this.pos.y + rand(0.4, 1.6); _sp.z = this.pos.z + rand(-0.35, 0.35);
       _sv.x = rand(-0.6, 0.6); _sv.y = rand(1.2, 2.4); _sv.z = rand(-0.6, 0.6);
       VFX.fire(_sp, _sv, rand(0.3, 0.55), rand(0.3, 0.5), { turb: 1.8, buoy: 1.2 });
@@ -15072,6 +15165,7 @@ class Entity {
     // SHIELD STANCE: while an element bubble is up the arms hold the dome —
     // straight out sideways (the bind T), overriding whatever the clip wants
     if (this._airShieldVfx) applyShieldTPose(this);
+    if (this.elem === 'fire' && typeof VolFire !== 'undefined' && VolFire.ready) VolFire.applyBodyPose(this, dt);   // stream aim arms / fire flight pose
     this.syncVisual(dt);
   }
 
@@ -16632,17 +16726,21 @@ void main() {
   float f = fbm(p + 1.4 * fbm(p - uTime * uSpeed * 0.5));
   vec3 viewDir = normalize(vViewPosition);
   float fresnel = pow(abs(dot(normalize(vNormal), viewDir)), 1.35);
-  float lifeFade = 1.0 - smoothstep(0.62, 1.0, uProgress);
+  float lifeFade = 1.0 - smoothstep(0.68, 1.0, uProgress);
   float innerMask = smoothstep(0.0, 0.1, vUv.y);
+  // the LEADING RING: as the wave travels outward only the band around the
+  // front stays burning — a hollow fire donut racing away from the caster
+  float ringMask = smoothstep(uProgress * 0.85 - 0.30, uProgress * 0.85 + 0.05, vUv.y)
+                 * (1.0 - smoothstep(uProgress * 0.85 + 0.28, uProgress * 0.85 + 0.55, vUv.y));
   float erode = smoothstep(vUv.y * 0.8 + uProgress * 0.3 - 0.52, vUv.y * 0.8 + uProgress * 0.3 - 0.22, f);
-  float alpha = erode * fresnel * innerMask * lifeFade * (1.0 - smoothstep(0.8, 1.0, vUv.y));
+  float alpha = erode * fresnel * innerMask * lifeFade * (1.0 - smoothstep(0.86, 1.0, vUv.y)) * (0.25 + 0.75 * ringMask);
   if (uIsSmoke > 0.5) {
     float smokeLife = 1.0 - smoothstep(0.7, 1.0, uProgress);
     vec3 smokeCol = mix(vec3(0.08, 0.05, 0.05), vec3(0.35, 0.04, 0.01), erode);
     gl_FragColor = vec4(smokeCol, erode * fresnel * innerMask * smokeLife * 0.5 * vUv.y);
     return;
   }
-  float heat = clamp(erode * (1.3 - vUv.y * 0.6 - uProgress * 0.45), 0.0, 1.0);
+  float heat = clamp(erode * (1.3 - vUv.y * 0.6 - uProgress * 0.45) * (0.35 + 0.65 * ringMask), 0.0, 1.0);
   ${_VF_PALETTE}
   if (vUv.y < 0.3 && uProgress < 0.5) {
     float coreMask = (1.0 - vUv.y / 0.3) * (1.0 - uProgress / 0.5) * smoothstep(0.6, 0.92, heat);
@@ -16944,6 +17042,8 @@ const VolFire = {
   _tried: false,
   _fbGeo: null,
   _z: null, _va: null, _vb: null,
+  _qa: null, _qb: null, _qc: null, _vd1: null, _vd2: null,
+  _bindDirs: null, _flameMats: null,
 
   init() {
     if (this._tried) return;
@@ -16951,6 +17051,11 @@ const VolFire = {
     this._z = new THREE.Vector3(0, 0, 1);
     this._va = new THREE.Vector3();
     this._vb = new THREE.Vector3();
+    this._qa = new THREE.Quaternion();
+    this._qb = new THREE.Quaternion();
+    this._qc = new THREE.Quaternion();
+    this._vd1 = new THREE.Vector3();
+    this._vd2 = new THREE.Vector3();
     const done = () => { this.ready = true; };
     try {
       makeGLTFLoader().loadAsync('models/fire/fire-kit.glb')
@@ -17094,13 +17199,16 @@ const VolFire = {
     const o = {
       group: g, _dead: false, t: 0,
       tick(dt) {
-        o.t += dt / 0.75;
+        o.t += dt / 0.95;
         const p = Math.min(1, o.t);
-        const ease = 1 - Math.pow(1 - p, 2.6);
-        g.scale.setScalar(0.12 + 0.88 * ease);
+        // the wave RACES to full radius in the first ~0.4 s, then the fire ring
+        // rides the leading edge outward until it burns out
+        const grow = Math.min(1, o.t / 0.42);
+        const ease = 1 - Math.pow(1 - grow, 2.2);
+        g.scale.setScalar(R * (0.18 + 0.82 * ease));
         fire.uniforms.uProgress.value = p;
         smoke.uniforms.uProgress.value = p;
-        light.intensity = 30 * (1 - p);
+        light.intensity = 30 * (1 - p * p);
         if (p >= 1) { o._dead = true; if (g.parent) g.parent.remove(g); fire.dispose(); smoke.dispose(); }
       },
     };
@@ -17459,6 +17567,133 @@ const VolFire = {
     e._fj.L.dispose();
     e._fj.R.dispose();
     e._fj = null;
+  },
+
+  // ═══════ BODY POSE — deterministic limb overrides (stream aim stance and
+  // fire flight), composed from the rig's captured bind pose so the arms END
+  // UP exactly where the move needs them, every frame, any clip underneath ═══════
+  armBindDirs() {
+    if (this._bindDirs || !G.charGLTF || !G.charGLTF.scene) return this._bindDirs;
+    const scene = G.charGLTF.scene;
+    scene.updateWorldMatrix(true, true);
+    const dir = (a, b) => {
+      const A = scene.getObjectByName(a), B = scene.getObjectByName(b);
+      if (!A || !B) return null;
+      return B.getWorldPosition(new THREE.Vector3()).sub(A.getWorldPosition(new THREE.Vector3())).normalize();
+    };
+    this._bindDirs = {
+      rUA: dir('rightUpperArm', 'rightForearm'),
+      lUA: dir('leftUpperArm', 'leftForearm'),
+      rFA: dir('rightForearm', 'rightHand'),
+      lFA: dir('leftForearm', 'leftHand'),
+      rUL: dir('rightThigh', 'rightCalf'),
+      lUL: dir('leftThigh', 'leftCalf'),
+      rLL: dir('rightCalf', 'rightFoot'),
+      lLL: dir('leftCalf', 'leftFoot'),
+    };
+    return this._bindDirs;
+  },
+
+  aimLimb(e, boneName, bindDir, desiredDir, rate) {
+    if (!bindDir || !e.char || !e.char.model) return;
+    const bone = e.char.model.getObjectByName(boneName);
+    if (!bone) return;
+    const bwq = bone.userData.bindWQ || (bone.userData.bindWQ = bone.getWorldQuaternion(new THREE.Quaternion()));
+    this._qa.setFromUnitVectors(bindDir, desiredDir);
+    bone.parent.updateWorldMatrix(true, false);
+    const pq = bone.parent.getWorldQuaternion(this._qb);
+    this._qc.copy(pq).invert().multiply(this._qa).multiply(bwq);
+    bone.quaternion.copy(this._qc);   // ABSOLUTE override — the mixer rewrites these bones every frame, so a soft blend would never converge
+  },
+
+  // v7.1 STREAM AIM STANCE: both arms UP and pointing forward along the aim —
+  // palms open toward the jet, exactly the Valve stance
+  applyStreamAimPose(e, dt) {
+    const bd = this.armBindDirs();
+    if (!bd) return;
+    const rate = Math.min(1, dt * 12);
+    const dR = this._vd1.set(-0.16, 0.58, 0.86).normalize();  // right arm: up + forward (its own side)
+    const dL = this._vd2.set(0.16, 0.58, 0.86).normalize();   // left arm: mirror
+    this.aimLimb(e, 'rightUpperArm', bd.rUA, dR, rate);
+    this.aimLimb(e, 'leftUpperArm', bd.lUA, dL, rate);
+    this.aimLimb(e, 'rightForearm', bd.rFA, dR, rate);        // straight arm → palm faces the jet
+    this.aimLimb(e, 'leftForearm', bd.lFA, dL, rate);
+  },
+
+  // v7.1 FIRE FLIGHT POSE — the VolumetricFireFlight spec: takeoff thrust-down
+  // crouch, then lean/bank with trailing legs and arms that sweep from
+  // out-at-the-sides (hover) to forward (boost)
+  applyFlyPose(e, dt) {
+    const bd = this.armBindDirs();
+    if (!bd) return;
+    const rate = Math.min(1, dt * 8);
+    const t = this.clock;
+    const speed = Math.hypot(e.vel.x, e.vel.y, e.vel.z);
+    const f = Math.min(1, speed / CFG.FLY2_BOOST);
+    const boosting = !!Input.keys.ShiftLeft && speed > 6;
+    const model = e.char && e.char.model;
+    if ((e._fly2T || 0) > 0) {
+      // STAGE 1 — takeoff: crouch dip + both arms thrust straight down
+      const prog = 1 - e._fly2T / CFG.FLY2_TAKEOFF;
+      const thrust = Math.sin(Math.min(1, prog * 1.4) * Math.PI * 0.5);
+      if (model) model.position.y = -Math.sin(prog * Math.PI) * 0.14;
+      this.aimLimb(e, 'rightUpperArm', bd.rUA, this._vd1.set(-0.18 * thrust, -0.98, 0.02).normalize(), rate * 1.6);
+      this.aimLimb(e, 'leftUpperArm', bd.lUA, this._vd2.set(0.18 * thrust, -0.98, 0.02).normalize(), rate * 1.6);
+      this.aimLimb(e, 'rightForearm', bd.rFA, this._vd1.set(-0.18 * thrust, -0.98, 0.02).normalize(), rate * 1.6);
+      this.aimLimb(e, 'leftForearm', bd.lFA, this._vd2.set(0.18 * thrust, -0.98, 0.02).normalize(), rate * 1.6);
+      // knee bend on launch
+      this.aimLimb(e, 'rightThigh', bd.rUL, this._vd1.set(0, -0.97, 0.26 * thrust).normalize(), rate * 1.4);
+      this.aimLimb(e, 'leftThigh', bd.lUL, this._vd2.set(0, -0.97, 0.26 * thrust).normalize(), rate * 1.4);
+      this.aimLimb(e, 'rightCalf', bd.rLL, this._vd1.set(0, -0.85, -0.45 * thrust).normalize(), rate * 1.4);
+      this.aimLimb(e, 'leftCalf', bd.lLL, this._vd2.set(0, -0.85, -0.45 * thrust).normalize(), rate * 1.4);
+      return;
+    }
+    if (model) model.position.y += (Math.sin(t * 2.2) * 0.05 * (1 - f) - model.position.y) * Math.min(1, dt * 4);   // hover bob
+    // STAGE 2 — flying: arms sweep from out-at-the-sides to forward with speed
+    const out = 0.42 - 0.16 * f, down = 0.92 - 0.5 * f, fwd = 0.08 + 0.6 * f + (boosting ? 0.12 : 0);
+    const dR = this._vd1.set(-out, -down, fwd).normalize();   // right arm sweeps on its own side
+    const dL = this._vd2.set(out, -down, fwd).normalize();    // left arm mirrors
+    this.aimLimb(e, 'rightUpperArm', bd.rUA, dR, rate);
+    this.aimLimb(e, 'leftUpperArm', bd.lUA, dL, rate);
+    this.aimLimb(e, 'rightForearm', bd.rFA, dR, rate);
+    this.aimLimb(e, 'leftForearm', bd.lFA, dL, rate);
+    // legs trail behind with speed
+    const tl = 0.06 + 0.42 * f;
+    this.aimLimb(e, 'rightThigh', bd.rUL, this._vd1.set(0, -0.99, -tl).normalize(), rate);
+    this.aimLimb(e, 'leftThigh', bd.lUL, this._vd2.set(0, -0.99, -tl * 0.8).normalize(), rate);
+    this.aimLimb(e, 'rightCalf', bd.rLL, this._vd1.set(0, -0.96, -tl * 1.15).normalize(), rate);
+    this.aimLimb(e, 'leftCalf', bd.lLL, this._vd2.set(0, -0.97, -tl * 0.95).normalize(), rate);
+  },
+
+  // master body-pose entry (called right after animator.update, before syncVisual)
+  applyBodyPose(e, dt) {
+    if (e._streamOn) this.applyStreamAimPose(e, dt);
+    else if (e._flying && e.elem === 'fire') this.applyFlyPose(e, dt);
+  },
+
+  // ═══════ WORLD FIRE — braziers, trail patches, burning bodies: small
+  // standing volumetric flames on ONE shared material pair (zero per-instance
+  // cost; the shared clock drives them all) ═══════
+  flameMats() {
+    if (this._flameMats) return this._flameMats;
+    this._flameMats = this.mkMats(VS_STREAM, FS_STREAM, () => ({
+      uSpeed: { value: 3.4 },
+      uBuoyancy: { value: 0.9 },
+      uTurbulence: { value: 1.5 },
+    }));
+    return this._flameMats;
+  },
+
+  makeWorldFlame(size) {
+    const m = this.flameMats();
+    const g = new THREE.Group();
+    const outer = this.mesh('S_outer', m.fire);
+    if (outer) { outer.scale.setScalar(size); g.add(outer); }
+    const fins = this.mesh('S_fin0', m.fire);
+    if (fins) { fins.scale.setScalar(size); g.add(fins); }
+    const smoke = this.mesh('S_smoke', m.smoke);
+    if (smoke) { smoke.scale.setScalar(size * 1.15); smoke.renderOrder = 1; g.add(smoke); }
+    return g;
   },
 };
 
@@ -20596,7 +20831,9 @@ const Game = {
     // the patches it left behind: ground fire that burns whoever stands in it
     for (const p of [...G.firePatches]) {
       p.ttl -= dt;
-      if (Math.random() < dt * 14) {
+      if (typeof VolFire !== 'undefined' && VolFire.ready && !p.vol) { p.vol = VolFire.makeWorldFlame(0.4); p.vol.position.set(p.x, 0.03, p.z); G.scene.add(p.vol); }   // v7.1: every burning patch is a real flame
+      if (p.vol && p.ttl <= 0) { G.scene.remove(p.vol); p.vol = null; }
+      if (Math.random() < dt * (p.vol ? 4 : 14)) {
         _sp.x = p.x + rand(-0.35, 0.35); _sp.y = 0.3; _sp.z = p.z + rand(-0.35, 0.35);
         _sv.x = rand(-0.4, 0.4); _sv.y = rand(1.4, 2.6); _sv.z = rand(-0.4, 0.4);
         VFX.fire(_sp, _sv, rand(0.3, 0.55), rand(0.3, 0.5), { turb: 2, buoy: 1.8 });
@@ -21906,6 +22143,7 @@ const Game = {
           // ash flag the same way
           if (e.rAsh && !e._airShieldVfx) VFX.attachAirShield(e);
           if (!e.rAsh && e._airShieldVfx) VFX.detachAirShield(e, false);
+          if (e.elem === 'fire' && typeof VolFire !== 'undefined' && VolFire.ready) VolFire.applyBodyPose(e, dt);
           e.syncVisual(dt);
         }
         else e.update(dt); // bots & dummies (host/local sim)
