@@ -850,9 +850,9 @@ body.touch .hud-abilities { display: none !important; }
     <div id="vignette" class="vignette"></div>
     <div class="hud-abilities">
       <button class="ab" id="ab-q"><div class="cd" id="cd-q"></div><span class="key">Q</span><span class="cost">20</span><span class="ab-ico"></span><div class="ab-label">FIREBALL</div></button>
-      <button class="ab" id="ab-f"><div class="cd" id="cd-f"></div><span class="key">F</span><span class="cost">40</span><span class="ab-ico"></span><div class="ab-label">FLAME KICK</div></button>
+      <button class="ab" id="ab-f"><div class="cd" id="cd-f"></div><span class="key">F</span><span class="cost">40</span><span class="ab-ico"></span><div class="ab-label">FIRE COMBO</div></button>
       <button class="ab" id="ab-x"><div class="cd" id="cd-x"></div><span class="key">X</span><span class="cost">40</span><span class="ab-ico"></span><div class="ab-label">REPULSE</div></button>
-      <button class="ab" id="ab-b"><div class="cd" id="cd-b"></div><span class="key">B</span><span class="cost">175</span><span class="ab-ico"></span><div class="ab-label">INFERNO</div></button>
+      <button class="ab" id="ab-b" style="display:none"><div class="cd" id="cd-b"></div><span class="key">B</span><span class="cost">110</span><span class="ab-ico"></span><div class="ab-label">TORNADO</div></button>
       <button class="ab" id="ab-z"><div class="cd" id="cd-z"></div><span class="key">Z</span><span class="cost">100</span><span class="ab-ico"></span><div class="ab-label">LIGHTNING</div></button>
       <button class="ab" id="ab-e" style="display:none"><div class="cd" id="cd-e"></div><span class="key">E</span><span class="cost">75</span><span class="ab-ico"></span><div class="ab-label">EARTH WALL</div></button>
       <button class="ab" id="ab-r" style="display:none"><div class="cd" id="cd-r"></div><span class="key">R</span><span class="cost">15/s</span><span class="ab-ico"></span><div class="ab-label">AIR BUBBLE</div></button>
@@ -908,12 +908,11 @@ body.touch .hud-abilities { display: none !important; }
           <div class="howto-h">PYROKINESIS — fire</div>
           <table class="keys">
             <tr><td>Q</td><td>Fireball — 20 Chi · 20 dmg · PRESS &amp; HOLD to charge it in your hand (up to ×1.5), RELEASE to fire through the crosshair / tap point · 2-shot chamber, one returns every 2 s</td></tr>
-            <tr><td>F</td><td>Flame Kick — 40 Chi · 40 dmg · a burning side kick; HOLD to charge a bigger lance of fire · 5 s cooldown</td></tr>
+            <tr><td>F</td><td>Fire Combo — 40 Chi · 12+14+24 dmg · a three-hit fire string: diagonal flame slash → low fire sweep → palm impulse that hurls them back · HOLD to charge a bigger lance of fire · 5 s cooldown</td></tr>
             <tr><td>X</td><td>Fire Repulse — 40 Chi · 25 dmg · a shockwave bursts around you (~10.5 m) in FIRE ORANGE, HOLD to charge it bigger · the repulse IGNITES everyone it hits · 5 s cooldown</td></tr>
-            <tr><td>B</td><td>Inferno — 125 Chi · the avatar state: a roaring torrent pours from your raised hand, a fire ring circles you · 20 s cooldown</td></tr>
             <tr><td>C</td><td>Fire Trail — 60 Chi · 75 blast dmg · a FAST burning head snakes along the floor toward your aim, leaving burning patches · 6 s cooldown</td></tr>
-            <tr><td>E</td><td>Fire Bubble — 40 Chi · a sphere of LIVING FLAME (60 HP) — no glass barrier, just fire particles crawling over the whole dome · 7.5 s cooldown</td></tr>
-            <tr><td>G</td><td>Fire Stream — 5 Chi/s · a continuous jet of fire from your raised palm; opposing streams collide into a tap duel</td></tr>
+            <tr><td>E</td><td>Fire Bubble — 40 Chi · a sphere of LIVING FLAME (60 HP) — a roaring dome of volumetric fire, blazing rim and clear center · 7.5 s cooldown</td></tr>
+            <tr><td>G</td><td>Fire Stream — 5 Chi/s · both arms raise, palms forward, and a volumetric jet pours from EACH palm; opposing streams collide into a tap duel</td></tr>
           </table>
           <div class="howto-p">EVERY fire ability IGNITES — the victim burns 3 s at 1 HP/s on top of the hit. Lightning has LEFT the fire arts: the bolt is ELECTROKINESIS' only art, and electricity NEVER ignites — it stuns.</div>
           <div class="howto-h">HYDROKINESIS — water</div>
@@ -1317,6 +1316,9 @@ const CFG = {
   // Kick hit window is tuned to the new uploaded Side Kick clip (1.33 s) — the
   // strike connects around 40-70% of the clip.
   KICK_COST: 40, KICK_DMG: 40, KICK_CD: 5, KICK_RANGE: 2.8, KICK_HALF_ANGLE: 60, KICK_WIN: [0.5, 0.9], KICK_LOCK: 0.8,
+  // v7.0 FIRE COMBO: tap = 3-hit string (slash → sweep → palm impulse at these
+  // action-time windows), hold ≥ FC_TAP_MAX = the charged palm lance instead
+  FC_TAP_MAX: 0.34, FC_DUR: 1.35, FC_WIN: [[0.10, 0.30], [0.48, 0.72], [0.88, 1.18]], FC_DMG: [12, 14, 24],
   INF_COST: 125, INF_DMG: 125, INF_CD: 20, INF_RANGE: 16.5, INF_HALF_ANGLE: 26,
   FT_COST: 60, FT_CD: 6, FT_DMG: 75, FT_TRIGGER: 1, FT_RADIUS: 2.2, FT_SPEED: 11, FT_RANGE: 18, FT_PATCH_TTL: 4,   // FIRE TRAIL (C): fast head, small AoE blast
   RS_COST: 100, RS_CD: 7, RS_DMG: 100, RS_RADIUS: 2.1, RS_RISE: 0.24, RS_HOLD: 0.2, RS_FALL: 0.13,   // ROCK QUAD SLAM (V): quick erupt → hover → slam
@@ -2442,6 +2444,7 @@ const Flight = {
   stop(e, why) {
     if (!e || !e._flying) return;
     e._flying = false;
+    if (typeof VolFire !== 'undefined') VolFire.disposeJets(e);
     // v5.0: the uploaded three-point landing plays as the body touches down
     if (e.animator && e.animator.actions.land_3pt) e.animator.play('land_3pt', { fade: 0.2 });
     if (e.char && e.char.model) { e.char.model.rotation.x = 0; e.char.model.rotation.z = 0; }
@@ -2452,6 +2455,7 @@ const Flight = {
     if (!e) return;
     e._flying = !!on;
     if (on && !e._flyDuo) e._flyDuo = Math.random() < 0.5 ? 'fly_a' : 'fly_b';   // v5.0
+    if (!on && typeof VolFire !== 'undefined') VolFire.disposeJets(e);
     if (!on && e.char && e.char.model) { e.char.model.rotation.x = 0; e.char.model.rotation.z = 0; }
   },
   integrate(e, dt) {
@@ -2509,19 +2513,23 @@ const Flight = {
   },
   vfx(e, dt) {
     if (e.elem === 'fire') {
-      // FLAME PALMS: directional thrust jets from BOTH palms, pointing back
-      // along the flight vector — weight and direction everyone can read
-      for (const hand of ['leftHand', 'rightHand']) {
-        e.handWorld(hand, _fv6);
-        _fv7.set(-e.vel.x, -e.vel.y - 0.6, -e.vel.z);
-        const l = _fv7.length() || 1; _fv7.multiplyScalar(1 / l);
-        const n = Math.ceil(dt * (G.isMobile ? 26 : 44));
-        for (let i = 0; i < n; i++) {
-          _sp.x = _fv6.x + rand(-0.08, 0.08); _sp.y = _fv6.y + rand(-0.08, 0.08); _sp.z = _fv6.z + rand(-0.08, 0.08);
-          _sv.x = _fv7.x * rand(3.5, 6.5) + rand(-0.7, 0.7);
-          _sv.y = _fv7.y * rand(3.5, 6.5) + rand(-0.7, 0.7);
-          _sv.z = _fv7.z * rand(3.5, 6.5) + rand(-0.7, 0.7);
-          VFX.fire(_sp, _sv, rand(0.3, 0.55), rand(0.4, 0.7), { turb: 1.8 });
+      // v7.0 FLIGHT: the palms carry TWO volumetric fire streams (the exact
+      // shader body of the G-stream) thrusting back along the flight vector —
+      // VolFire.tickJets aims and feeds them every frame. The legacy particle
+      // spray below only runs while the kit is unavailable.
+      if (!VolFire.ready) {
+        for (const hand of ['leftHand', 'rightHand']) {
+          e.handWorld(hand, _fv6);
+          _fv7.set(-e.vel.x, -e.vel.y - 0.6, -e.vel.z);
+          const l = _fv7.length() || 1; _fv7.multiplyScalar(1 / l);
+          const n = Math.ceil(dt * (G.isMobile ? 26 : 44));
+          for (let i = 0; i < n; i++) {
+            _sp.x = _fv6.x + rand(-0.08, 0.08); _sp.y = _fv6.y + rand(-0.08, 0.08); _sp.z = _fv6.z + rand(-0.08, 0.08);
+            _sv.x = _fv7.x * rand(3.5, 6.5) + rand(-0.7, 0.7);
+            _sv.y = _fv7.y * rand(3.5, 6.5) + rand(-0.7, 0.7);
+            _sv.z = _fv7.z * rand(3.5, 6.5) + rand(-0.7, 0.7);
+            VFX.fire(_sp, _sv, rand(0.3, 0.55), rand(0.4, 0.7), { turb: 1.8 });
+          }
         }
       }
     } else if (e.elem === 'air') {
@@ -2619,7 +2627,7 @@ const Voice = {
     if (now - this._callT < 5200) return;
     this._callT = now;
     const cries = {
-      fire: ['Burn!', 'Feel the flame!', 'Inferno!'],
+      fire: ['Burn!', 'Feel the flame!'],
       water: ['Drown!', 'Tide turn!', 'Frozen solid!'],
       earth: ['Crush!', 'Earth quake!', 'Stone break!'],
       air: ['Scatter!', 'Cyclone!', 'Wind shear!'],
@@ -2657,19 +2665,17 @@ const MOVE_INFO = {
   ],
   fire: [
     { k: 'fireball', clip: 'cast', dmg: () => CFG.FB_DMG, cd: () => CFG.FB_CD, chi: () => CFG.FB_COST,
-      name: 'FIREBALL', desc: 'Hold to charge a sphere of flame, release to hurl it through your aim. The longer the hold, the bigger the blast.' },
-    { k: 'kick', clip: 'kick', dmg: () => CFG.KICK_DMG, cd: () => CFG.KICK_CD, chi: () => CFG.KICK_COST,
-      name: 'FLAME KICK', desc: 'A burning side kick. The flames trail the foot and everything caught in the strike is hurt and shoved.' },
+      name: 'FIREBALL', desc: 'Hold to charge a roiling sphere of flame, release to hurl it through your aim — it detonates in a mini fire-burst on impact. The longer the hold, the bigger the blast.' },
+    { k: 'kick', clip: 'kick', dmg: () => CFG.FC_DMG[2], cd: () => CFG.KICK_CD, chi: () => CFG.KICK_COST,
+      name: 'FIRE COMBO', desc: 'A three-hit fire string: a diagonal flame slash into a low burning sweep, finishing with a concussive palm impulse that hurls the target back. Every hit IGNITES. HOLD to charge a bigger lance of fire.' },
     { k: 'repulse', clip: 'powerup', dmg: () => CFG.RP_DMG, cd: () => CFG.RP_CD, chi: () => CFG.RP_COST,
       name: 'REPULSE', desc: 'A radial shockwave around you. Damages and flings everyone inside, and it IGNITES — fire abilities leave victims burning.' },
-    { k: 'inferno', clip: 'float', dmg: () => 87, cd: () => CFG.INF_CD, chi: () => CFG.INF_COST,
-      name: 'INFERNO', desc: 'The avatar state: a roaring torrent of fire pours from your raised hand for seconds, melting everything in its cone. You float while it burns.' },
     { k: 'firetrail', clip: 'firetrail', dmg: () => CFG.FT_DMG, cd: () => CFG.FT_CD, chi: () => CFG.FT_COST,
-      name: 'FIRE TRAIL', desc: 'A fast flame head skims the ground along your aim, leaving burning patches that scorch anyone who steps on them.' },
+      name: 'FIRE TRAIL', desc: 'A burning volumetric wave snakes along the ground toward your aim, leaving fire patches — it DETONATES in a huge blast on whatever it touches.' },
     { k: 'airshield', clip: 'cast', dmg: () => 0, cd: () => CFG.ASH_CD, chi: () => CFG.ASH_COST,
-      name: 'FIRE BUBBLE', desc: 'A dome of swirling flame wraps around you and soaks damage — it holds until its HP breaks or you tap E again to pop it.' },
+      name: 'FIRE BUBBLE', desc: 'A roaring sphere of living flame wraps around you — blazing rim, clear center, impact ripples at every hit — and soaks damage until its HP breaks or you tap E again.' },
     { k: 'stream', clip: 'stream_upper', dmg: () => 10, cd: () => CFG.STREAM_CD, chi: () => 5,
-      name: 'FIRE STREAM', desc: 'A continuous jet of fire from your raised palm. Burn whoever it touches; two opposing streams collide into a tap duel.' },
+      name: 'FIRE STREAM', desc: 'Both arms raise and a volumetric jet of fire pours from EACH palm. Burn whoever it touches; two opposing streams collide into a tap duel.' },
   ],
   water: [
     { k: 'waterball', clip: 'cast', dmg: () => CFG.WB_DMG, cd: () => CFG.WB_CD, chi: () => CFG.WB_COST,
@@ -5138,7 +5144,7 @@ let hitEnt = null;                   // frost projectile's caught body scratch
 const _wpv = new THREE.Vector3(), _wpv2 = new THREE.Vector3(), _wpv3 = new THREE.Vector3();   // warp scratches
 const _fq = new THREE.Quaternion();   // scratch quaternion (bone/blade world orientation)
 const _upY = new THREE.Vector3(0, 1, 0);
-const _sv3a = new THREE.Vector3(), _sv3b = new THREE.Vector3();
+const _sv3a = new THREE.Vector3(), _sv3b = new THREE.Vector3(), _sv3c = new THREE.Vector3();
 const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
 const STREAM_BEAM_GEO = new THREE.CylinderGeometry(0.5, 0.5, 1, 10, 1, true);   // unit jet, scaled per frame
 const DUEL_SPHERE_GEO = new THREE.SphereGeometry(1.35, 24, 18);                 // the duel seal sphere
@@ -5852,6 +5858,13 @@ const VFX = {
         ? new THREE.Mesh(this.waterBallGeo, this.waterMat)                     // liquid sphere
         : new THREE.Mesh(opts.streak ? this.fbCone : this.fbGeo, this.fbMat),
     };
+    // v7.0: fire projectiles are volumetric — a burning ball + flame shroud,
+    // or the charged lance cone (the plain shared mesh is the fallback)
+    if (!air && !opts.water && VolFire.ready) {
+      const pr = VolFire.makeProjectile(!!opts.streak, c);
+      fb.vol = pr;
+      fb.mesh = pr.group;
+    }
     if (fb.water) {
       fb.kind = opts.kind || 'waterball';
       fb.pos.y = Math.max(fb.pos.y, 0.9);
@@ -5878,9 +5891,9 @@ const VFX = {
     if (fb.streak) {
       // a cone pointing down the flight direction — a lance / slash of fire,
       // deliberately nothing like the round fireball
-      _fbZ.set(0, 1, 0);
+      _fbZ.set(0, fb.vol ? 0 : 1, fb.vol ? 1 : 0);
       fb.mesh.quaternion.setFromUnitVectors(_fbZ, fb.dir);
-      fb.mesh.scale.set(0.9 * c, 1.15 * c, 0.9 * c);
+      fb.mesh.scale.set(0.9 * c, 0.9 * c, fb.vol ? 1.35 * c : 1.15 * c);
     } else if (air) {
       _fbZ.set(1, 0, 0);
       fb.mesh.quaternion.setFromUnitVectors(_fbZ, fb.dir);
@@ -5904,7 +5917,7 @@ const VFX = {
       fb.pos.addScaledVector(fb.dir, fb.speed * dt);
       fb.mesh.position.copy(fb.pos);
       if (fb.streak) {
-        _fbZ.set(0, 1, 0);
+        _fbZ.set(0, fb.vol ? 0 : 1, fb.vol ? 1 : 0);
         fb.mesh.quaternion.setFromUnitVectors(_fbZ, fb.dir);
       } else if (fb.air) {
         // air blade lies along its path; the cyclone ring stands upright and SPINS
@@ -5968,7 +5981,7 @@ const VFX = {
       } else {
       // FIRE trail: a molten body shedding flame, white-hot core flickers,
       // glowing embers that tear off and fall with gravity, and lingering smoke.
-      const tn = fb.streak ? (G.isMobile ? 3 : 6) : (G.isMobile ? 3 : 5);
+      const tn = fb.vol ? (G.isMobile ? 1 : 2) : (fb.streak ? (G.isMobile ? 3 : 6) : (G.isMobile ? 3 : 5));
       for (let k = 0; k < tn; k++) {
         const j = fb.streak ? 0.06 : 0.12;
         _sp.x = fb.pos.x + rand(-j, j); _sp.y = fb.pos.y + rand(-j, j); _sp.z = fb.pos.z + rand(-j, j);
@@ -5976,19 +5989,19 @@ const VFX = {
         this.fire(_sp, _sv, rand(0.24, 0.55), rand(0.45, 0.8), { turb: 1.8, buoy: 2.4 });
       }
       // white-hot core flicker right at the heart of the ball
-      if (Math.random() < 0.7) {
+      if (!fb.vol && Math.random() < 0.7) {
         _sp.x = fb.pos.x; _sp.y = fb.pos.y; _sp.z = fb.pos.z;
         _sv.x = rand(-0.3, 0.3); _sv.y = rand(0.3, 0.9); _sv.z = rand(-0.3, 0.3);
         this.fire(_sp, _sv, rand(0.12, 0.24), rand(0.3, 0.5), { turb: 1.2, buoy: 1.5, color: [1, 0.96, 0.82] });
       }
       // glowing embers flung off the back, arcing down under gravity
-      const en = G.isMobile ? 1 : 2;
+      const en = fb.vol ? 0 : (G.isMobile ? 1 : 2);
       for (let k = 0; k < en; k++) {
         _sp.x = fb.pos.x + rand(-0.12, 0.12); _sp.y = fb.pos.y + rand(-0.12, 0.12); _sp.z = fb.pos.z + rand(-0.12, 0.12);
         _sv.x = -fb.dir.x * rand(1.5, 4) + rand(-1.2, 1.2); _sv.y = rand(0.5, 2.4); _sv.z = -fb.dir.z * rand(1.5, 4) + rand(-1.2, 1.2);
         this.spark(_sp, _sv, rand(0.4, 0.85), rand(0.06, 0.14), { color: [1, 0.55, 0.16], grav: 4.5, alpha: 0.95 });
       }
-      if (Math.random() < 0.55) {
+      if (!fb.vol && Math.random() < 0.55) {
         _sp.x = fb.pos.x - fb.dir.x * 0.3; _sp.y = fb.pos.y + 0.15; _sp.z = fb.pos.z - fb.dir.z * 0.3;
         _sv.x = -fb.dir.x * 0.6 + rand(-0.4, 0.4); _sv.y = rand(0.6, 1.3); _sv.z = -fb.dir.z * 0.6 + rand(-0.4, 0.4);
         this.smoke(_sp, _sv, rand(0.8, 1.3), rand(0.4, 0.6), { alpha: 0.18, color: [0.32, 0.28, 0.26] });
@@ -6032,6 +6045,7 @@ const VFX = {
               this.slashProjectile(fb, e);
               e._swHp = Math.max(0, e._swHp - (fb.dmg || CFG.FB_DMG));
               if (e._swHp <= 0 && e.endIceSword) e.endIceSword('broken');
+              if (fb.vol) VolFire.disposeProjectile(fb.vol);
               G.scene.remove(fb.mesh);
               this.projectiles.splice(i, 1);
               return;
@@ -6044,8 +6058,9 @@ const VFX = {
         const p = hit ? hitP : { x: fb.pos.x, y: fb.pos.y, z: fb.pos.z };
         if (fb.water) this.splashBurst(p, 0.9);              // water bursts into foam + droplets
         else if (fb.air) this.gustBurst(p, fb.cyc ? 1.6 : 0.9);   // air ends in a swirl, never fire
-        else this.explode(p, 1);
+        else { this.explode(p, fb.streak ? 1.1 : 0.65); if (VolFire.ready) VolFire.spawnBurst(p, (fb.streak ? 1.5 : 1.0) * Math.min(1.5, fb.c || 1)); }   // v7.0 volumetric mini-blast
         if (hit && hit.type === 'entity') onProjectileHit(fb, hit.e);
+        if (fb.vol) VolFire.disposeProjectile(fb.vol);
         G.scene.remove(fb.mesh);   // geometry/material are shared — do NOT dispose
         this.projectiles.splice(i, 1);
       }
@@ -6160,9 +6175,12 @@ const VFX = {
   // An expanding ground ring (self-animating via this.rings), a radial wall of
   // embers and a flash. R is the final blast radius.
   repulseBlast(pos, R, elem) {
-    // ring mesh — expands from 0.6 m out to R and fades. FIRE's repulse now
-    // burns in the same flame orange as every other fire ability (it used to
-    // flash pale amber); electricity = yellow-white, ice = pale, water = blue.
+    // v7.0: FIRE's repulse is the volumetric radial flame wave; the ring mesh
+    // stays for the other elements (electricity = yellow-white, ice = pale,
+    // water = blue).
+    const _vf = elem === 'fire' && VolFire.ready;
+    if (_vf) VolFire.spawnRepulse(pos, R);
+    else {
     const _rc = elem === 'electricity' ? 0xffe98a : elem === 'ice' ? 0xbfeaff : elem === 'water' ? 0x9fd0ff : 0xff6a1f;
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(0.86, 1, 42),
@@ -6174,8 +6192,9 @@ const VFX = {
     G.scene.add(ring);
     this.rings = this.rings || [];
     this.rings.push({ mesh: ring, t: 0, dur: 0.42, R });
+    }
     // radial embers + a dust skirt
-    const n = Math.min(46, 14 + (R * 3) | 0);
+    const n = _vf ? 12 : Math.min(46, 14 + (R * 3) | 0);
     for (let i = 0; i < n; i++) {
       const a = rand(TAU);
       const sp = rand(0.35, 0.95) * R * 1.65;
@@ -6402,6 +6421,7 @@ const VFX = {
   // in where it was struck and then reforms to its original state.
   dentBubble(b, fromPos) {
     if (!b || !fromPos) return;
+    if (b.vol && b.vol.onHit) { b.vol.onHit(new THREE.Vector3(fromPos.x, fromPos.y, fromPos.z)); return; }   // fire shield: shader ripple instead of a CPU dent
     const cx = b.cx || 0, cy = b.cy || 0, cz = b.cz || 0;
     const dir = _sv3b.set(fromPos.x - cx, fromPos.y - cy, fromPos.z - cz);
     if (dir.lengthSq() < 1e-4) return;
@@ -6481,8 +6501,15 @@ const VFX = {
       b.basePos = Float32Array.from(mesh.geometry.attributes.position.array);
       return mesh;
     };
-    if (elem === 'fire') {
-      // a COMPACT bubble of living flame: glowing skin + flames hugging it
+    if (elem === 'fire' && VolFire.ready) {
+      // v7.0 FIRE SHIELD: the volumetric living-flame dome — blazing rim,
+      // clear center, shader shockwave ripples at every impact point
+      const vol = VolFire.makeShield(r);
+      b.grp = vol.group;
+      b.vol = vol;
+      b.shell = null;
+    } else if (elem === 'fire') {
+      // fallback skin (kit missing): glowing skin + flames hugging it
       const mat = new THREE.MeshStandardMaterial({ color: 0xff5a1f, emissive: 0xff3d00, emissiveIntensity: 1.15, roughness: 0.4, metalness: 0, transparent: true, opacity: 0.88, depthWrite: false });
       solidShell(this.bubbleGeo, mat, 0.96);
     } else if (elem === 'water') {
@@ -6589,21 +6616,32 @@ const VFX = {
             AIRFX.mote(_sp, _sv, rand(0.8, 1.4), rand(0.1, 0.18), { alpha: 0.2 });
           }
         } else if (b.elem === 'fire') {
-          // COMPACT fire bubble: the glowing skin flickers and flames HUG it
-          if (b.shell) b.shell.material.emissiveIntensity = 1.0 + Math.sin(b.t * 11) * 0.25 + Math.sin(b.t * 23.7) * 0.15;
-          const n = Math.floor(dt * 34);
-          for (let i = 0; i < n; i++) {
-            const a = rand(TAU), ph = rand(-0.15, Math.PI * 0.95);
-            const ring = Math.cos(ph) * b.r * 0.94;
-            _sp.x = cx + Math.cos(a) * ring; _sp.y = cy + Math.sin(ph) * b.r * 0.9 + b.r * 0.1; _sp.z = cz + Math.sin(a) * ring;
-            _sv.x = Math.cos(a) * rand(0.15, 0.5); _sv.y = rand(0.8, 1.8); _sv.z = Math.sin(a) * rand(0.15, 0.5);
-            this.fire(_sp, _sv, rand(0.28, 0.55), rand(0.28, 0.5), { turb: 1.7, buoy: 1.5 });
-          }
-          if (Math.random() < dt * 6) {
-            const a = rand(TAU), ph = rand(-0.1, Math.PI * 0.8);
-            _sp.x = cx + Math.cos(a) * Math.cos(ph) * b.r * 0.96; _sp.y = cy + Math.sin(ph) * b.r * 0.96; _sp.z = cz + Math.sin(a) * Math.cos(ph) * b.r * 0.96;
-            _sv.x = rand(-0.2, 0.2); _sv.y = rand(0.5, 1.1); _sv.z = rand(-0.2, 0.2);
-            this.smoke(_sp, _sv, rand(0.6, 1.0), rand(0.28, 0.5), { alpha: 0.15 });
+          if (b.vol) {
+            // v7.0 volumetric shield — the shader carries the fire; sparse
+            // licking embers keep the ground contact warm
+            if (Math.random() < dt * 5) {
+              const a = rand(TAU);
+              _sp.x = cx + Math.cos(a) * b.r * 0.9; _sp.y = cy + rand(-0.6, 0.6) * b.r; _sp.z = cz + Math.sin(a) * b.r * 0.9;
+              _sv.x = Math.cos(a) * rand(0.15, 0.5); _sv.y = rand(0.8, 1.8); _sv.z = Math.sin(a) * rand(0.15, 0.5);
+              this.fire(_sp, _sv, rand(0.28, 0.5), rand(0.25, 0.42), { turb: 1.7, buoy: 1.5 });
+            }
+          } else {
+            // fallback skin flicker + flame hug (kit missing)
+            if (b.shell) b.shell.material.emissiveIntensity = 1.0 + Math.sin(b.t * 11) * 0.25 + Math.sin(b.t * 23.7) * 0.15;
+            const n = Math.floor(dt * 34);
+            for (let i = 0; i < n; i++) {
+              const a = rand(TAU), ph = rand(-0.15, Math.PI * 0.95);
+              const ring = Math.cos(ph) * b.r * 0.94;
+              _sp.x = cx + Math.cos(a) * ring; _sp.y = cy + Math.sin(ph) * b.r * 0.9 + b.r * 0.1; _sp.z = cz + Math.sin(a) * ring;
+              _sv.x = Math.cos(a) * rand(0.15, 0.5); _sv.y = rand(0.8, 1.8); _sv.z = Math.sin(a) * rand(0.15, 0.5);
+              this.fire(_sp, _sv, rand(0.28, 0.55), rand(0.28, 0.5), { turb: 1.7, buoy: 1.5 });
+            }
+            if (Math.random() < dt * 6) {
+              const a = rand(TAU), ph = rand(-0.1, Math.PI * 0.8);
+              _sp.x = cx + Math.cos(a) * Math.cos(ph) * b.r * 0.96; _sp.y = cy + Math.sin(ph) * b.r * 0.96; _sp.z = cz + Math.sin(a) * Math.cos(ph) * b.r * 0.96;
+              _sv.x = rand(-0.2, 0.2); _sv.y = rand(0.5, 1.1); _sv.z = rand(-0.2, 0.2);
+              this.smoke(_sp, _sv, rand(0.6, 1.0), rand(0.28, 0.5), { alpha: 0.15 });
+            }
           }
         } else if (b.elem === 'water') {
           // the prison's update language: refraction lens + droplets crawling
@@ -6716,6 +6754,7 @@ const VFX = {
       if (e._airShieldVfx) {
         upd(e._airShieldVfx, e.pos.x, e.pos.y + 1.15, e.pos.z);
         if (e._airShieldVfx.light) e._airShieldVfx.light.position.set(e.pos.x, e.pos.y + 1.3, e.pos.z);
+        if (e._airShieldVfx.vol) VolFire.handPulse(e, 0.5);   // both hands hold the burning dome
       }
     }
   },
@@ -6725,7 +6764,7 @@ const VFX = {
       G.scene.remove(b.grp);
       b.grp.traverse((o) => {
         // per-dome materials/geometries die with the dome; shared caches live on
-        if (o.geometry && o.geometry !== this.bubbleGeo && o.geometry !== this.bubbleDropGeo
+        if (o.geometry && !o.userData.vfShared && o.geometry !== this.bubbleGeo && o.geometry !== this.bubbleDropGeo
           && o.geometry !== this.bubbleRockGeo
           && o.geometry !== this.bubbleIceGeo) o.geometry.dispose();
         if (o.material && o.material !== this.waterShellMat) o.material.dispose();
@@ -7179,8 +7218,11 @@ const VFX = {
       } else if (el === 'fire') {
         v.light = new THREE.PointLight(0xff8840, 0, 12, 2);
         G.scene.add(v.light);
-        // NO core line for fire — a separate straight line kept showing through
-        // between the flames; the tight particle jet alone reads as the beam
+        // v7.0 VOLUMETRIC STREAM: two shader flame jets — one per raised palm
+        if (VolFire.ready) {
+          v.vol = VolFire.makeStream({ maxLength: CFG.STREAM_RANGE, radius: 0.5 });
+          v.volL = VolFire.makeStream({ maxLength: CFG.STREAM_RANGE, radius: 0.5 });
+        }
       } else if (el === 'electricity') {
         // ELECTRIC STREAM (v4.0): the STATIC BEAM MESH IS GONE — two live jagged
         // arcs (procedural midpoint-displacement noise, re-jittered at 25 Hz),
@@ -7220,13 +7262,13 @@ const VFX = {
       v.light.position.set(o.x + dx * 1.1, o.y + dy * 1.1 + 0.3, o.z + dz * 1.1);
       v.light.intensity = 2.2 + Math.sin(this.time * 21) * 0.5;
     }
+    if (v.vol) VolFire.aimStream(v.vol, o.x, o.y, o.z, dx, dy, dz, L);
+    if (v.volL) { e.handWorld('leftHand', _sv3c); VolFire.aimStream(v.volL, _sv3c.x, _sv3c.y, _sv3c.z, dx, dy, dz, L); }
     if (v.arcs) { v.arcA = { x: o.x, y: o.y, z: o.z }; v.arcB = { x: ix, y: iy, z: iz }; }   // arc endpoints for Electric.update
     // THE STREAM: particles are born AT THE HAND and ride the jet — dt-based
     // rates keep the flow identical at any frame rate (the inferno trick)
-    if (el === 'fire') {
-      // an inferno-like flame jet: the same burning particle character as the
-      // inferno clash, poured as a TIGHT beam (spread cut ~3× — the particles
-      // hug the core line instead of fanning wide)
+    if (el === 'fire' && !v.vol) {
+      // legacy particle jet — only while the volumetric kit is unavailable
       const n = Math.ceil(dt * 220);
       const frl = Math.hypot(dx, dz) || 1;
       const frx = dz / frl, frz = -dx / frl;
@@ -7342,6 +7384,8 @@ const VFX = {
     if (!v) return;
     if (v.mesh) { G.scene.remove(v.mesh); v.mesh.material.dispose(); }
     if (v.core) { G.scene.remove(v.core); v.core.material.dispose(); }
+    if (v.vol) { v.vol.dispose(); v.vol = null; }
+    if (v.volL) { v.volL.dispose(); v.volL = null; }
     if (v.arcs) { for (const ln of v.arcs) { G.scene.remove(ln); ln.geometry.dispose(); ln.material.dispose(); } }
     if (v.light) G.scene.remove(v.light);
   },
@@ -11428,7 +11472,10 @@ function makeStreamPoseClip(char) {
     a.stop();
     return out;
   };
-  const fwd = samplePose('cast', 0.42, ARM_BONES) || {};
+  // v7.0: sample the throw's RELEASED frame — the arm fully extended toward
+  // the aim (palms facing the jet), not the windup
+  const cClip = char.clips.cast;
+  const fwd = samplePose('cast', Math.max(0.3, (cClip ? cClip.duration : 1.2) - 0.08), ARM_BONES) || {};
   const up = samplePose('powerup', 0.5, ARM_BONES) || {};
   const swayA = samplePose('run', 0.3, ['waist']) || {};
   const swayB = samplePose('run', 0.95, ['waist']) || {};
@@ -11436,10 +11483,9 @@ function makeStreamPoseClip(char) {
   for (const n of ARM_BONES) {
     if (!rest[n] || !(up[n] || fwd[n])) continue;
     const a = up[n] || rest[n], b = fwd[n] || rest[n];
-    // ~7:1 toward the RAISED powerup arms — palms held clearly UP in front of
-    // the chest/face so the jet visibly pours off the palm (the old 2:1 blend
-    // kept the hands too low and the beam looked like it came from the hip)
-    raise[n] = qAvg(qAvg(qAvg(a, b), a), a);
+    // v7.0 BOTH ARMS EXTENDED toward the aim — 75% forward-cast reach blended
+    // with 25% lift from the powerup arms — palms open, facing the jet
+    raise[n] = qAvg(qAvg(b, b), qAvg(a, b));
     raise2[n] = qAvg(raise[n], a);            // micro-pulse: the palm steady but alive
   }
   const times = [0, 0.4, 0.8, 1.2];
@@ -12252,6 +12298,7 @@ class Entity {
     const _ec = this.elem === 'electricity' ? 0xffe25e : this.elem === 'ice' ? 0xaeeaff : null;
     const color = _ec || (kind === 'fireball' ? 0xff8030 : kind === 'kick' ? 0xff5a1f : kind === 'repulse' ? 0xffd9a0 : 0x66b5ff);
     this.heldOrb = VFX.createHeldOrb(this.char.bones[bone], color);
+    if (this.elem === 'fire') VolFire.handPulse(this, 2.8);   // the casting hands ignite
     if (kind === 'repulse') this._heldRing = this._makeChargeRing();
   }
   // thin glowing ring at the feet that telegraphs the blast radius while charging
@@ -12301,6 +12348,7 @@ class Entity {
     const c = this._charge || 1;
     this.heldKind = null;
     this._dropHeldVisuals();
+    if (this.elem === 'fire') VolFire.handPulse(this, 0.75);   // flames die out 0.75 s after the move
     if (!this.alive) return;
     if (kind === 'kick') { this.releaseKick(c, aimPoint); return; }
     if (kind === 'repulse') { this.releaseRepulse(c); return; }   // STATIC BURST / FROST NOVA share this (tinted by elem)
@@ -12377,7 +12425,10 @@ class Entity {
   releaseKick(c, aimPoint) {
     if (!this.alive) return;
     this.cds.kick = CFG.KICK_CD;
-    this.faceAim();                       // kick toward the aim point
+    this.faceAim();
+    // v7.0 FIRE COMBO: a quick tap plays the three-hit string; a longer hold
+    // still fires the charged palm lance (the old flame kick, now volumetric)
+    if (this.elem === 'fire' && (this._holdT || 0) < CFG.FC_TAP_MAX) { this.startCombo(c); return; }
     this.setState('kick', true);
     this.actionTimer = CFG.KICK_LOCK;     // control returns right after the strike
     this.actionDur = this.actionTimer;
@@ -12395,6 +12446,53 @@ class Entity {
     fb.ownerEnt = this;
     SFX.fireballCast(this.pos);
     if (this.local) Net.sendAbility({ kind: 'kick', pid: fb.id, p: [origin.x, origin.y, origin.z], d: [dir.x, dir.y, dir.z], dmg, c, lf: +life.toFixed(3), gs: gs ? 1 : 0 });
+  }
+  // v7.0 FIRE COMBO — 1. diagonal flame slash · 2. low burning sweep ·
+  // 3. concussive palm impulse. Each beat fires its volumetric VFX on the
+  // holder and opens its damage window (see the state==='kick' tick).
+  startCombo(c) {
+    this.setState('kick', true);
+    this.actionTimer = CFG.FC_DUR;
+    this.actionDur = CFG.FC_DUR;
+    this._combo = { c, fired: [false, false, false] };
+    if (this._comboVfx) this._comboVfx.dispose();
+    this._comboVfx = VolFire.makeCombo(this);
+    VolFire.handPulse(this, CFG.FC_DUR + 0.75);
+    if (this.local) Net.sendAbility({ kind: 'kickcombo', c: +Number(c).toFixed(2) });
+    SFX.cast('fire', this.pos);
+  }
+  comboHit(s, c) {
+    const dmg = Math.round(CFG.FC_DMG[s] * c);
+    const fwd = _v1.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    if (this._comboVfx) this._comboVfx.fire(s);
+    const author = this.local || (this.kind === 'bot' && Game.isMatchHost);
+    let hitN = 0;
+    for (const e of G.entities) {
+      if (e === this || !e.alive || e.state === 'ko') continue;
+      if (e.team >= 0 && e.team === this.team) continue;
+      const dx = e.pos.x - this.pos.x, dz = e.pos.z - this.pos.z;
+      const d = Math.hypot(dx, dz);
+      const dot = d > 0.01 ? (dx * fwd.x + dz * fwd.z) / d : 0;
+      let ok = false;
+      if (s === 0) ok = d < 3.0 && dot > 0.45 && Math.abs(e.pos.y - this.pos.y) < 2.2;
+      else if (s === 1) ok = d < 3.3 && Math.abs(e.pos.y - this.pos.y) < 1.7;
+      else ok = d < 6.5 && dot > 0.6 && Math.abs(e.pos.y - this.pos.y) < 2.6;
+      if (!ok) continue;
+      hitN++;
+      if (author) {
+        Game.dealDamage(this, e, dmg, 'kick', e.pos);
+        e._burnT = CFG.BURN_TIME; e._burnAcc = 0; e._burnFrom = this.id;
+        if (s === 2) {
+          const push = _v2.set(e.pos.x - this.pos.x, 0, e.pos.z - this.pos.z).normalize();
+          e.vel.x += push.x * 11; e.vel.z += push.z * 11; e.vel.y += 3.4; e.grounded = false;
+          if (e.startHitReaction) e.startHitReaction('repulse', 2);
+        } else {
+          e.vel.x += fwd.x * 3.5; e.vel.z += fwd.z * 3.5;
+        }
+      }
+    }
+    if (hitN) { Impact.hitStop(s === 2 ? 0.16 : 0.07, 60); addShake(s === 2 ? 0.3 : 0.12); }
+    if (s === 2) SFX.explosion(this.pos, 0.8); else SFX.whoosh(this.pos, s === 0 ? 0.8 : 1.0);
   }
   // Fire Repulse: a radial shockwave around the caster — PENETRATING factor 3.
   // Everything hostile inside the 15 m blast takes damage and is flung away;
@@ -13438,6 +13536,7 @@ class Entity {
     this._streamLock = Math.max(0, (this._streamLock || 0) - dt);
     this._streamDuelCd = Math.max(0, (this._streamDuelCd || 0) - dt);
     if (!this._streamOn || !this.alive) return;
+    if (this.elem === 'fire') VolFire.handPulse(this, 0.75);   // both palms keep burning while the valve is open
     // chi burn: 1 chi per 1/5 s — damage ticks run FASTER (1 HP per 1/10 s) but
     // the chi cost stays the same, so the valve's economy is unchanged
     this.drainChi(CFG.STREAM_CHI_HZ * dt);   // 5 chi/s in ONE consolidated update per second
@@ -13544,6 +13643,7 @@ class Entity {
     this.chi -= CFG.FT_COST;
     this.cds.firetrail = CFG.FT_CD;
     this.setState('firetrail', true);
+    if (this.elem === 'fire') VolFire.handPulse(this, 2.2);
     this.actionTimer = Math.min(this.actionDur || 1.4, 1.4); this.actionDur = this.actionTimer;
     const aim = CamCtl.aimTargetPoint(_v1, CFG.FT_RANGE + 4);
     let dx = aim.x - this.pos.x, dz = aim.z - this.pos.z;
@@ -14006,6 +14106,8 @@ class Entity {
     this._ragDead = true;
     this._ragT = 9999; this._ragAfter = 0;
     this._streamOn = false; if (typeof VFX !== 'undefined' && VFX.stopStream) VFX.stopStream(this);
+    this._combo = null; if (this._comboVfx) { this._comboVfx.dispose(); this._comboVfx = null; }
+    if (typeof VolFire !== 'undefined') VolFire.disposeJets(this);
     if (typeof VFX !== 'undefined') { VFX.detachAirLeaves(this); if (this._airShieldVfx) VFX.detachAirShield(this, 'silent'); if (this._frozenVfx) VFX.detachIceBlock(this, false); if (this._stunVfx) VFX.detachStunArcs(this); }
     this._burnT = 0; this.rBurn = false;
     if (!this.animator) return;
@@ -14708,7 +14810,21 @@ class Entity {
           const t = this.actionDur - this.actionTimer;
           this.vel.x *= Math.max(0, 1 - 10 * dt);
           this.vel.z *= Math.max(0, 1 - 10 * dt);
-          if (t > CFG.KICK_WIN[0] && t < CFG.KICK_WIN[1]) {
+          if (this._combo) {
+            // v7.0 FIRE COMBO: fire each volumetric beat + its damage window
+            const W = CFG.FC_WIN;
+            for (let s = 0; s < 3; s++) {
+              if (!this._combo.fired[s] && t >= W[s][0]) {
+                this._combo.fired[s] = true;
+                this.comboHit(s, this._combo.c);
+                VolFire.handPulse(this, 0.75 + (2 - s) * 0.4);
+              }
+            }
+            if (t >= CFG.FC_DUR - 0.02) {
+              this._combo = null;
+              if (this._comboVfx) { this._comboVfx.dispose(); this._comboVfx = null; }
+            }
+          } else if (t > CFG.KICK_WIN[0] && t < CFG.KICK_WIN[1]) {
             this.handWorld('rightFoot', _v4);
             const d = _v1.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
             VFX.kickFlames(_v4, d, dt);
@@ -15385,7 +15501,6 @@ const Bot = {
             if (dist < 2.9 && bot.cds.kick <= 0 && bot.chi >= CFG.KICK_COST) moves.push(['kick', rand(0.05, 0.4)]);
             if (dist > 5.5 && dist < 17 && bot.cds.fireball <= 0 && bot.chi >= CFG.FB_COST) moves.push(['fb', rand(0, 1.15)])
             if (dist < 9 && bot.cds.repulse <= 0 && bot.chi >= CFG.RP_COST) moves.push(['rp', rand(0.3, 1.2)]);
-            if (dist < 13 && bot.cds.inferno <= 0 && bot.chi >= CFG.INF_COST) moves.push(['inf']);
             if (dist > 2.5 && dist < 8 && bot.cds.stream <= 0 && bot.chi >= 60) moves.push(['stream']);
           }
           if (moves.length && Math.random() < dt * DIFF.gate[dc]) {
@@ -15419,7 +15534,6 @@ const Bot = {
             else if (m[0] === 'fb') { bot._holdFor = m[1] * hs; fire(bot.beginHeldCast, 'fireball'); }
             else if (m[0] === 'rp') { bot._holdFor = m[1] * hs; fire(bot.beginHeldCast, 'repulse'); }
             else if (m[0] === 'lt') { bot._holdFor = m[1] * hs; fire(bot.beginHeldCast, 'lightning'); }
-            else if (m[0] === 'inf') fire(bot.tryInferno);
           }
           if (Math.random() < dt * 0.2) bot.strafeDir = randSign();
         }
@@ -15435,7 +15549,7 @@ const Bot = {
           bot.vel.x *= 0.86; bot.vel.z *= 0.86;
         }
         const t = bot.actionDur - bot.actionTimer;
-        if (bot.state === 'kick' && t > CFG.KICK_WIN[0] && t < CFG.KICK_WIN[1]) {
+        if (bot.state === 'kick' && !bot._combo && t > CFG.KICK_WIN[0] && t < CFG.KICK_WIN[1]) {
           bot.handWorld('rightFoot', _v4);
           VFX.kickFlames(_v4, _v1.set(Math.sin(bot.yaw), 0, Math.cos(bot.yaw)), dt);
           // the damage is the streak projectile released by releaseKick — no melee test
@@ -16170,6 +16284,1185 @@ const SFX = {
   },
 };
 
+// buildFireGeometries(THREE) — the single source of truth for every volumetric
+// fire mesh in Elemental. The Node GLB builder AND the in-client fallback both
+// run this exact code against three r170, so kit geometries and procedural
+// fallback geometries are identical (same constructors, same versions).
+// Every mesh is baked at identity transform with POSITION / NORMAL / uv ready
+// for the VolFire shader materials (the kit GLB carries no materials — the
+// runtime swaps in its own).
+function buildFireGeometries(THREE) {
+  const G = {};
+  const cyl = (rt, rb, h, rs, hs, open) => new THREE.CylinderGeometry(rt, rb, h, rs, hs, open);
+
+  // ─── FIRE STREAM (nozzle cone + smoke envelope + 3 crossed ribbon fins) ───
+  const zCone = (rt, rb, rs, hs) => {
+    const g = cyl(rt, rb, 1.0, rs, hs, true);
+    g.rotateX(Math.PI / 2);
+    g.translate(0, 0, 0.5);
+    return g;
+  };
+  G.S_outer = zCone(1.15, 0.06, 32, 64);
+  G.S_smoke = zCone(1.40, 0.08, 32, 64);
+  for (let i = 0; i < 3; i++) {
+    const fg = new THREE.PlaneGeometry(1.0, 1.0, 16, 64);
+    const pa = fg.attributes.position;
+    for (let v = 0; v < pa.count; v++) {
+      const y = pa.getY(v) + 0.5;
+      const taper = THREE.MathUtils.lerp(0.06, 1.15, y);
+      pa.setX(v, pa.getX(v) * taper);
+      pa.setY(v, y);
+    }
+    fg.rotateX(Math.PI / 2);
+    fg.rotateZ((i * Math.PI) / 3);
+    fg.computeVertexNormals();
+    G['S_fin' + i] = fg;
+  }
+
+  // ─── FIRE REPULSE (radial ground wave: main + upper crown + smoke + 6 fins) ───
+  const radialWave = (ri, ro, h, rs, hs) => {
+    const g = cyl(ro, ri, h, rs, hs, true);
+    g.translate(0, h * 0.5, 0);
+    return g;
+  };
+  G.R_main = radialWave(0.12, 1.0, 0.45, 64, 24);
+  G.R_upper = radialWave(0.10, 0.85, 0.85, 64, 24);
+  G.R_smoke = radialWave(0.15, 1.12, 0.65, 64, 24);
+  for (let i = 0; i < 6; i++) {
+    const fg = new THREE.PlaneGeometry(1.0, 0.75, 16, 12);
+    const pa = fg.attributes.position, ua = fg.attributes.uv;
+    for (let v = 0; v < pa.count; v++) {
+      const r = pa.getX(v) + 0.5;
+      const h = pa.getY(v) + 0.375;
+      pa.setX(v, r);
+      pa.setY(v, h * (0.3 + r * 0.9));
+      ua.setXY(v, h / 0.75, r);
+    }
+    fg.rotateY((i * Math.PI) / 3);
+    fg.computeVertexNormals();
+    G['R_fin' + i] = fg;
+  }
+
+  // ─── FIRE TRAIL (layered ground-hugging arches + two crossed low rolls) ───
+  const groundArch = (w, h, segX, segZ) => {
+    const g = new THREE.PlaneGeometry(1.0, 1.0, segX, segZ);
+    const pa = g.attributes.position;
+    for (let i = 0; i < pa.count; i++) {
+      const u = pa.getX(i) + 0.5;
+      const v = pa.getY(i) + 0.5;
+      const arch = Math.sin(u * Math.PI);
+      pa.setX(i, (u - 0.5) * w);
+      pa.setY(i, Math.pow(arch, 0.85) * h);
+      pa.setZ(i, v);
+    }
+    g.computeVertexNormals();
+    return g;
+  };
+  G.T_core = groundArch(0.65, 0.72, 24, 96);
+  G.T_outer = groundArch(1.0, 1.0, 24, 96);
+  G.T_smoke = groundArch(1.22, 1.25, 24, 96);
+  G.T_left = groundArch(0.85, 0.82, 24, 96);
+  G.T_left.rotateZ(0.22);
+  G.T_left.translate(-0.14, 0, 0);
+  G.T_right = groundArch(0.85, 0.82, 24, 96);
+  G.T_right.rotateZ(-0.22);
+  G.T_right.translate(0.14, 0, 0);
+
+  // ─── FIRE SHIELD (sphere shells; radius baked at 1, scaled at runtime) ───
+  G.SH_inner = new THREE.SphereGeometry(1, 48, 48);
+  G.SH_smoke = new THREE.SphereGeometry(1, 48, 48);
+
+  // ─── FIRE COMBO (tapered volumetric crescents for slash / sweep + palm impulse) ───
+  const crescent = (radius, tube, arc, fins, pfx) => {
+    const tg = new THREE.TorusGeometry(radius, tube, 20, 48, arc);
+    const pa = tg.attributes.position, ua = tg.attributes.uv;
+    for (let i = 0; i < pa.count; i++) {
+      const u = ua.getX(i);
+      const taper = Math.sin(u * Math.PI);
+      const angle = u * arc;
+      const cx = Math.cos(angle) * radius;
+      const cy = Math.sin(angle) * radius;
+      pa.setX(i, cx + (pa.getX(i) - cx) * (0.2 + taper * 0.85));
+      pa.setY(i, cy + (pa.getY(i) - cy) * (0.2 + taper * 0.85));
+      pa.setZ(i, pa.getZ(i) * (0.2 + taper * 0.85));
+      ua.setXY(i, u, Math.min(1.0, Math.abs(ua.getY(i) - 0.5) * 2.0));
+    }
+    tg.computeVertexNormals();
+    G[pfx + '_torus'] = tg;
+    const sm = tg.clone();
+    sm.scale(1.08, 1.08, 1.35);
+    G[pfx + '_smoke'] = sm;
+    for (let f = 0; f < fins; f++) {
+      const rg = new THREE.RingGeometry(radius - tube * 0.6, radius + tube * 2.2, 48, 8, 0, arc);
+      rg.rotateX((f - (fins - 1) * 0.5) * 0.38);
+      G[pfx + '_fin' + f] = rg;
+    }
+  };
+  crescent(1.65, 0.28, Math.PI * 0.85, 4, 'C_slash');
+  crescent(2.15, 0.34, Math.PI * 1.05, 5, 'C_sweep');
+  G.C_imp_cone = zCone(1.55, 0.12, 32, 32);
+  G.C_imp_smoke = zCone(1.85, 0.16, 32, 32);
+  G.C_imp_wave = radialWave(0.10, 0.9, 0.35, 48, 12);
+
+  // ─── FIREBALL (core + backward flame shroud + smoke) & charged lance cone ───
+  G.FB_core = new THREE.SphereGeometry(0.26, 24, 18);
+  G.FB_smoke = new THREE.SphereGeometry(0.30, 20, 14);
+  const backCone = (rt, rb) => {
+    const g = cyl(rt, rb, 1.0, 24, 16, true);
+    g.rotateX(Math.PI / 2);
+    g.translate(0, 0, 0.5);
+    g.rotateY(Math.PI);
+    return g;
+  };
+  G.FB_shroud = backCone(0.5, 0.14);
+  G.FB_lance = zCone(0.12, 0.5, 24, 16);
+
+  // ─── BURST (mini explosion: radial wave + flash core) ───
+  G.B_wave = radialWave(0.10, 0.85, 0.5, 48, 12);
+  G.B_core = new THREE.SphereGeometry(0.4, 20, 14);
+
+  // ─── FIRE HAND (wrist shrouds + rising flame crown + smoke + knuckle fins) ───
+  const shroud = (rt, rb) => {
+    const g = cyl(rt, rb, 1.0, 32, 16, true);
+    g.translate(0, 0.35, 0);
+    return g;
+  };
+  G.H_wrap = shroud(1.15, 0.85);
+  G.H_crown = shroud(1.45, 1.0);
+  G.H_smoke = shroud(1.75, 1.15);
+  for (let i = 0; i < 3; i++) {
+    const fg = new THREE.PlaneGeometry(2.1, 1.0, 12, 24);
+    const pa = fg.attributes.position;
+    for (let v = 0; v < pa.count; v++) {
+      const yN = pa.getY(v) + 0.5;
+      const taper = THREE.MathUtils.lerp(0.75, 1.25, yN);
+      pa.setX(v, pa.getX(v) * taper);
+      pa.setY(v, yN * 0.85);
+    }
+    fg.rotateY((i * Math.PI) / 3);
+    fg.computeVertexNormals();
+    G['H_fin' + i] = fg;
+  }
+  return G;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// VOLUMETRIC FIRE — the v7.0 Pyrokinesis overhaul (VolFire)
+// Domain-warped FBM flame shader bodies riding GLB template meshes
+// (models/fire/fire-kit.glb — same pipeline as the chlorokinesis kit,
+// with a byte-identical procedural fallback if the kit is missing).
+// Fire Stream · Fire Repulse · Fire Trail · Fire Shield (bubble) ·
+// Fire Combo · Fireball & lance · impact bursts · burning hands ·
+// flight palm jets. THREE r170, module scope.
+// ═══════════════════════════════════════════════════════════════════
+
+// ── shared simplex noise (vertex side) ──
+const _VF_SNOISE = `
+vec4 permute(vec4 x){return mod(((x*34.0)+1.0)*x, 289.0);}
+vec4 taylorInvSqrt(vec4 r){return 1.79284291400159 - 0.85373472095314 * r;}
+float snoise(vec3 v){
+  const vec2 C = vec2(1.0/6.0, 1.0/3.0);
+  const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+  vec3 i  = floor(v + dot(v, C.yyy));
+  vec3 x0 = v - i + dot(i, C.xxx);
+  vec3 g = step(x0.yzx, x0.xyz);
+  vec3 l = 1.0 - g;
+  vec3 i1 = min(g.xyz, l.zxy);
+  vec3 i2 = max(g.xyz, l.zxy);
+  vec3 x1 = x0 - i1 + C.xxx;
+  vec3 x2 = x0 - i2 + C.yyy;
+  vec3 x3 = x0 - D.yyy;
+  i = mod(i, 289.0);
+  vec4 p = permute(permute(permute(
+            i.z + vec4(0.0, i1.z, i2.z, 1.0))
+          + i.y + vec4(0.0, i1.y, i2.y, 1.0))
+          + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+  float n_ = 1.0/7.0;
+  vec3 ns = n_ * D.wyz - D.xzx;
+  vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
+  vec4 x_ = floor(j * ns.z);
+  vec4 y_ = floor(j - 7.0 * x_);
+  vec4 x = x_ *ns.x + ns.yyyy;
+  vec4 y = y_ *ns.x + ns.yyyy;
+  vec4 h = 1.0 - abs(x) - abs(y);
+  vec4 b0 = vec4(x.xy, y.xy);
+  vec4 b1 = vec4(x.zw, y.zw);
+  vec4 s0 = floor(b0)*2.0 + 1.0;
+  vec4 s1 = floor(b1)*2.0 + 1.0;
+  vec4 sh = -step(h, vec4(0.0));
+  vec4 a0 = b0.xzyw + s0.xzyw*sh.xxyy;
+  vec4 a1 = b1.xzyw + s1.xzyw*sh.zzww;
+  vec3 p0 = vec3(a0.xy, h.x);
+  vec3 p1 = vec3(a0.zw, h.y);
+  vec3 p2 = vec3(a1.xy, h.z);
+  vec3 p3 = vec3(a1.zw, h.w);
+  vec4 norm = taylorInvSqrt(vec4(dot(p0,p0), dot(p1,p1), dot(p2,p2), dot(p3,p3)));
+  p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;
+  vec4 m = max(0.6 - vec4(dot(x0,x0), dot(x1,x1), dot(x2,x2), dot(x3,x3)), 0.0);
+  m = m * m;
+  return 42.0 * dot(m*m, vec4(dot(p0,x0), dot(p1,x1), dot(p2,x2), dot(p3,x3)));
+}`;
+
+// ── shared value-noise FBM (fragment side) ──
+const _VF_FBM = `
+float hash(vec3 p) {
+  p = fract(p * 0.3183099 + 0.1);
+  p *= 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+float noise(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(hash(i + vec3(0,0,0)), hash(i + vec3(1,0,0)), f.x),
+        mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+    mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
+        mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+float fbm(vec3 p) {
+  float v = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    v += a * noise(p);
+    p = p * 2.02 + vec3(0.0, 0.0, -uTime * uSpeed * 0.35);
+    a *= 0.5;
+  }
+  return v;
+}`;
+
+// ── the shared fire palette ──
+const _VF_PALETTE = `
+  vec3 col = vec3(0.32, 0.02, 0.0);                                     // crimson tips
+  col = mix(col, vec3(0.96, 0.28, 0.03), smoothstep(0.15, 0.45, heat)); // orange
+  col = mix(col, vec3(1.0, 0.82, 0.22), smoothstep(0.45, 0.78, heat));  // yellow
+  col = mix(col, vec3(1.0, 0.97, 0.86), smoothstep(0.93, 1.0, heat));   // white-hot heart
+`;
+
+// ── STREAM vertex shader (also: projectile shroud / lance / flight jets) ──
+const VS_STREAM = `
+uniform float uTime;
+uniform float uSpeed;
+uniform float uBuoyancy;
+uniform float uTurbulence;
+varying vec2 vUv;
+varying vec3 vNormal;
+varying vec3 vViewPosition;
+${_VF_SNOISE}
+void main() {
+  vUv = uv;
+  vec3 pos = position;
+  float pin = uv.y;
+  pos.y += pow(pin, 1.8) * uBuoyancy;
+  float n = snoise(vec3(pos.xy * 2.2, pin * 2.5 - uTime * uSpeed));
+  pos.xy += normal.xy * n * (0.35 * pin * uTurbulence);
+  vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+  vViewPosition = -mvPosition.xyz;
+  vNormal = normalize(normalMatrix * normal);
+  gl_Position = projectionMatrix * mvPosition;
+}`;
+
+// ── STREAM fragment shader ──
+const FS_STREAM = `
+uniform float uTime;
+uniform float uSpeed;
+uniform float uIsSmoke;
+varying vec2 vUv;
+varying vec3 vNormal;
+varying vec3 vViewPosition;
+${_VF_FBM}
+void main() {
+  vec3 p = vec3(vUv.x * 4.0, vUv.y * 3.0 - uTime * uSpeed, uTime * 0.4);
+  float f = fbm(p + 1.4 * fbm(p - uTime * uSpeed * 0.5));
+  vec3 viewDir = normalize(vViewPosition);
+  float fresnel = pow(abs(dot(normalize(vNormal), viewDir)), 1.6);
+  float erode = smoothstep(vUv.y * 0.85 - 0.05, vUv.y * 0.85 + 0.2, f);
+  float alpha = erode * fresnel * (1.0 - smoothstep(0.75, 1.0, vUv.y));
+  if (uIsSmoke > 0.5) {
+    vec3 smokeCol = mix(vec3(0.08, 0.05, 0.05), vec3(0.35, 0.04, 0.01), erode);
+    gl_FragColor = vec4(smokeCol, alpha * 0.3 * vUv.y);
+    return;
+  }
+  float heat = clamp(erode * (1.2 - vUv.y * 0.6), 0.0, 1.0);
+  ${_VF_PALETTE}
+  if (vUv.y < 0.22) {
+    float coreMask = (1.0 - vUv.y / 0.22) * smoothstep(0.65, 0.95, heat);
+    col = mix(col, vec3(0.75, 0.92, 1.0), coreMask); // blue-white nozzle
+  }
+  gl_FragColor = vec4(col, alpha * 0.72);
+}`;
+
+// ── REPULSE vertex shader (also: impact bursts) ──
+const VS_REPULSE = `
+uniform float uTime;
+uniform float uProgress;
+uniform float uSpeed;
+uniform float uBuoyancy;
+uniform float uTurbulence;
+varying vec2 vUv;
+varying vec3 vNormal;
+varying vec3 vViewPosition;
+${_VF_SNOISE}
+void main() {
+  vUv = uv;
+  vec3 pos = position;
+  float radialPin = uv.y;
+  pos.y += pow(radialPin, 1.5) * uBuoyancy * (0.4 + uProgress * 0.8);
+  float n = snoise(vec3(pos.xz * 2.4, radialPin * 3.0 - uTime * uSpeed));
+  pos += normal * n * (0.28 * radialPin * uTurbulence);
+  vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+  vViewPosition = -mvPosition.xyz;
+  vNormal = normalize(normalMatrix * normal);
+  gl_Position = projectionMatrix * mvPosition;
+}`;
+
+// ── REPULSE fragment shader (angle-mapped seamless 360° flames) ──
+const FS_REPULSE = `
+uniform float uTime;
+uniform float uProgress;
+uniform float uSpeed;
+uniform float uIsSmoke;
+varying vec2 vUv;
+varying vec3 vNormal;
+varying vec3 vViewPosition;
+${_VF_FBM.replace('p = p * 2.02 + vec3(0.0, 0.0, -uTime * uSpeed * 0.35);', 'p = p * 2.02 + vec3(0.0, -uTime * uSpeed * 0.35, 0.0);')}
+void main() {
+  float angle = vUv.x * 6.2831853;
+  vec3 p = vec3(cos(angle) * 2.5, sin(angle) * 2.5, vUv.y * 3.2 - uTime * uSpeed);
+  float f = fbm(p + 1.4 * fbm(p - uTime * uSpeed * 0.5));
+  vec3 viewDir = normalize(vViewPosition);
+  float fresnel = pow(abs(dot(normalize(vNormal), viewDir)), 1.35);
+  float lifeFade = 1.0 - smoothstep(0.62, 1.0, uProgress);
+  float innerMask = smoothstep(0.0, 0.1, vUv.y);
+  float erode = smoothstep(vUv.y * 0.8 + uProgress * 0.3 - 0.52, vUv.y * 0.8 + uProgress * 0.3 - 0.22, f);
+  float alpha = erode * fresnel * innerMask * lifeFade * (1.0 - smoothstep(0.8, 1.0, vUv.y));
+  if (uIsSmoke > 0.5) {
+    float smokeLife = 1.0 - smoothstep(0.7, 1.0, uProgress);
+    vec3 smokeCol = mix(vec3(0.08, 0.05, 0.05), vec3(0.35, 0.04, 0.01), erode);
+    gl_FragColor = vec4(smokeCol, erode * fresnel * innerMask * smokeLife * 0.5 * vUv.y);
+    return;
+  }
+  float heat = clamp(erode * (1.3 - vUv.y * 0.6 - uProgress * 0.45), 0.0, 1.0);
+  ${_VF_PALETTE}
+  if (vUv.y < 0.3 && uProgress < 0.5) {
+    float coreMask = (1.0 - vUv.y / 0.3) * (1.0 - uProgress / 0.5) * smoothstep(0.6, 0.92, heat);
+    col = mix(col, vec3(0.75, 0.92, 1.0), coreMask); // blue-white center flash
+  }
+  gl_FragColor = vec4(col, alpha * 0.95);
+}`;
+
+// ── TRAIL vertex shader (ground-hugging arch, pinned at y=0) ──
+const VS_TRAIL = `
+uniform float uTime;
+uniform float uSpread;
+uniform float uSpeed;
+uniform float uBuoyancy;
+uniform float uTurbulence;
+varying vec2 vUv;
+varying vec3 vNormal;
+varying vec3 vViewPosition;
+${_VF_SNOISE}
+void main() {
+  vUv = uv;
+  vec3 pos = position;
+  float heightFactor = clamp(pos.y, 0.0, 1.0);
+  float n = snoise(vec3(pos.x * 2.4, pos.y * 2.0 - uTime * uSpeed, uv.y * 5.0 - uTime * 1.8));
+  float n2 = snoise(vec3(pos.x * 4.5 + 3.1, uv.y * 8.0 - uTime * uSpeed * 1.2, uTime * 0.9));
+  pos.y += pow(heightFactor, 1.3) * (0.25 + max(0.0, n) * 0.55) * uBuoyancy * uTurbulence;
+  pos.x += n2 * 0.22 * heightFactor * uTurbulence;
+  vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+  vViewPosition = -mvPosition.xyz;
+  vNormal = normalize(normalMatrix * normal);
+  gl_Position = projectionMatrix * mvPosition;
+}`;
+
+// ── TRAIL fragment shader (advancing front + burnout dissolution) ──
+const FS_TRAIL = `
+uniform float uTime;
+uniform float uSpread;
+uniform float uBurnFade;
+uniform float uSpeed;
+uniform float uIsSmoke;
+varying vec2 vUv;
+varying vec3 vNormal;
+varying vec3 vViewPosition;
+${_VF_FBM.replace('p = p * 2.02 + vec3(0.0, 0.0, -uTime * uSpeed * 0.35);', 'p = p * 2.02 + vec3(0.0, -uTime * uSpeed * 0.45, 0.0);')}
+void main() {
+  vec3 p = vec3(vUv.x * 3.5, vUv.y * 6.5, -uTime * uSpeed * 0.65);
+  float f = fbm(p + 1.4 * fbm(p - uTime * uSpeed * 0.35));
+  vec3 viewDir = normalize(vViewPosition);
+  float fresnel = pow(abs(dot(normalize(vNormal), viewDir)), 1.45);
+  float archEdge = sin(vUv.x * 3.14159265);
+  float sideFade = pow(clamp(archEdge, 0.0, 1.0), 0.75);
+  float frontMask = 1.0 - smoothstep(uSpread - 0.08, uSpread + 0.02, vUv.y);
+  float startMask = smoothstep(0.0, 0.04, vUv.y);
+  float burnMask = 1.0 - smoothstep(1.0 - uBurnFade * 1.15, 1.05 - uBurnFade * 1.15, vUv.y + f * 0.25);
+  float crestErode = smoothstep((1.0 - sideFade) * 0.65 + uBurnFade * 0.35, (1.0 - sideFade) * 0.65 + 0.32 + uBurnFade * 0.35, f);
+  float alpha = crestErode * fresnel * sideFade * frontMask * startMask * burnMask;
+  if (uIsSmoke > 0.5) {
+    vec3 smokeCol = mix(vec3(0.07, 0.04, 0.04), vec3(0.32, 0.03, 0.01), crestErode);
+    gl_FragColor = vec4(smokeCol, alpha * 0.48);
+    return;
+  }
+  float distToFront = abs(vUv.y - uSpread);
+  float frontBoost = (1.0 - smoothstep(0.0, 0.12, distToFront)) * step(vUv.y, uSpread + 0.02);
+  float heat = clamp(crestErode * (0.85 + sideFade * 0.45 + frontBoost * 0.35 - uBurnFade * 0.4), 0.0, 1.0);
+  ${_VF_PALETTE}
+  if (frontBoost > 0.1 || heat > 0.82) {
+    float coreMask = max(frontBoost * 0.85, smoothstep(0.82, 0.98, heat));
+    col = mix(col, vec3(0.75, 0.92, 1.0), coreMask); // blue-white ignition core
+  }
+  gl_FragColor = vec4(col, alpha * 0.92);
+}`;
+
+// ── SHIELD vertex shader (seamless 3D sphere displacement + impact ripple) ──
+const VS_SHIELD = `
+uniform float uTime;
+uniform float uSpeed;
+uniform float uBuoyancy;
+uniform float uTurbulence;
+uniform vec3 uHitPoint;
+uniform float uHitPulse;
+varying vec2 vUv;
+varying vec3 vNormal;
+varying vec3 vLocalPos;
+varying vec3 vViewPosition;
+${_VF_SNOISE}
+void main() {
+  vUv = uv;
+  vec3 pos = position;
+  vec3 normDir = normalize(position);
+  float n = snoise(normDir * 2.8 - vec3(0.0, uTime * uSpeed * 0.55, 0.0));
+  float nDetail = snoise(normDir * 6.0 + vec3(uTime * 0.8, -uTime * uSpeed, 0.0));
+  pos += normDir * (n * 0.14 + nDetail * 0.05) * uTurbulence;
+  float topFactor = smoothstep(-0.2, 1.0, normDir.y);
+  pos.y += pow(topFactor, 2.0) * max(0.0, n) * 0.22 * uBuoyancy;
+  if (uHitPulse > 0.001) {
+    float dist = distance(normDir, normalize(uHitPoint));
+    float ring = sin(dist * 18.0 - (1.0 - uHitPulse) * 16.0) * exp(-dist * 3.5);
+    pos += normDir * ring * 0.12 * uHitPulse;
+  }
+  vLocalPos = normalize(position);
+  vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+  vViewPosition = -mvPosition.xyz;
+  vNormal = normalize(normalMatrix * normal);
+  gl_Position = projectionMatrix * mvPosition;
+}`;
+
+// ── SHIELD fragment shader (inverted fresnel: clear center, blazing rim) ──
+const FS_SHIELD = `
+uniform float uTime;
+uniform float uSpeed;
+uniform float uRimPower;
+uniform vec3 uHitPoint;
+uniform float uHitPulse;
+uniform float uIsSmoke;
+varying vec2 vUv;
+varying vec3 vNormal;
+varying vec3 vLocalPos;
+varying vec3 vViewPosition;
+${_VF_FBM.replace('p = p * 2.02 + vec3(0.0, 0.0, -uTime * uSpeed * 0.35);', 'p = p * 2.02 + vec3(0.0, -uTime * uSpeed * 0.35, 0.0);')}
+void main() {
+  vec3 p = vLocalPos * 3.2 - vec3(0.0, uTime * uSpeed * 0.75, 0.0);
+  float f = fbm(p + 1.4 * fbm(p + vec3(uTime * 0.3, -uTime * uSpeed * 0.4, 0.0)));
+  vec3 viewDir = normalize(vViewPosition);
+  float ndotv = abs(dot(normalize(vNormal), viewDir));
+  float rimMask = pow(1.0 - ndotv, uRimPower);
+  float centerShimmer = 0.12 * smoothstep(0.45, 0.9, f);
+  float shellMask = clamp(rimMask + centerShimmer, 0.0, 1.0);
+  float groundFade = smoothstep(-0.98, -0.72, vLocalPos.y);
+  float hitWave = 0.0;
+  if (uHitPulse > 0.001) {
+    float dist = distance(vLocalPos, normalize(uHitPoint));
+    float waveRadius = (1.0 - uHitPulse) * 2.2;
+    float ring = exp(-pow((dist - waveRadius) * 4.5, 2.0)) * uHitPulse;
+    float coreSplash = exp(-dist * 3.0) * uHitPulse;
+    hitWave = clamp(ring * 1.4 + coreSplash, 0.0, 1.5);
+  }
+  float erode = smoothstep(0.18, 0.78, f);
+  float alpha = (erode * shellMask + hitWave * 0.85) * groundFade;
+  if (uIsSmoke > 0.5) {
+    vec3 smokeCol = mix(vec3(0.08, 0.04, 0.04), vec3(0.35, 0.04, 0.01), erode);
+    gl_FragColor = vec4(smokeCol, erode * rimMask * groundFade * 0.42);
+    return;
+  }
+  float heat = clamp(erode * (0.55 + rimMask * 0.65) + hitWave * 0.85, 0.0, 1.0);
+  ${_VF_PALETTE}
+  if (heat > 0.78 || hitWave > 0.15) {
+    float coreMask = max(smoothstep(0.78, 0.98, heat), hitWave * 0.9);
+    col = mix(col, vec3(0.75, 0.92, 1.0), coreMask); // blue-white hot rim & impact flash
+  }
+  gl_FragColor = vec4(col, clamp(alpha * 0.92, 0.0, 1.0));
+}`;
+
+// ── COMBO vertex shader (crescent arcs + palm impulse cone) ──
+const VS_COMBO = `
+uniform float uTime;
+uniform float uProgress;
+uniform float uSpeed;
+uniform float uBuoyancy;
+uniform float uTurbulence;
+varying vec2 vUv;
+varying vec3 vNormal;
+varying vec3 vViewPosition;
+${_VF_SNOISE}
+void main() {
+  vUv = uv;
+  vec3 pos = position;
+  float pin = uv.y;
+  pos.y += pow(pin, 1.5) * uBuoyancy * 0.45;
+  float n = snoise(vec3(pos.xy * 2.4, pin * 3.0 - uTime * uSpeed));
+  pos += normal * n * (0.28 * pin * uTurbulence);
+  vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+  vViewPosition = -mvPosition.xyz;
+  vNormal = normalize(normalMatrix * normal);
+  gl_Position = projectionMatrix * mvPosition;
+}`;
+
+// ── COMBO fragment shader ──
+const FS_COMBO = `
+uniform float uTime;
+uniform float uProgress;
+uniform float uSpeed;
+uniform float uIsSmoke;
+varying vec2 vUv;
+varying vec3 vNormal;
+varying vec3 vViewPosition;
+${_VF_FBM}
+void main() {
+  vec3 p = vec3(vUv.x * 4.0, vUv.y * 3.5 - uTime * uSpeed, uTime * 0.45);
+  float f = fbm(p + 1.4 * fbm(p - uTime * uSpeed * 0.5));
+  vec3 viewDir = normalize(vViewPosition);
+  float fresnel = pow(abs(dot(normalize(vNormal), viewDir)), 1.4);
+  float lifeFade = 1.0 - smoothstep(0.55, 1.0, uProgress);
+  float erode = smoothstep(vUv.y * 0.8 + uProgress * 0.3 - 0.04, vUv.y * 0.8 + 0.24 + uProgress * 0.3, f);
+  float alpha = erode * fresnel * lifeFade * (1.0 - smoothstep(0.78, 1.0, vUv.y));
+  if (uIsSmoke > 0.5) {
+    vec3 smokeCol = mix(vec3(0.08, 0.05, 0.05), vec3(0.35, 0.04, 0.01), erode);
+    gl_FragColor = vec4(smokeCol, alpha * 0.48 * vUv.y);
+    return;
+  }
+  float heat = clamp(erode * (1.28 - vUv.y * 0.55 - uProgress * 0.35), 0.0, 1.0);
+  ${_VF_PALETTE}
+  if (vUv.y < 0.25 && uProgress < 0.6) {
+    float coreMask = (1.0 - vUv.y / 0.25) * (1.0 - uProgress / 0.6) * smoothstep(0.6, 0.92, heat);
+    col = mix(col, vec3(0.75, 0.92, 1.0), coreMask); // blue-white core
+  }
+  gl_FragColor = vec4(col, alpha * 0.8);
+}`;
+
+// ── FIRE HAND vertex shader (upward thermal licks off the knuckles) ──
+const VS_HAND = `
+uniform float uTime;
+uniform float uSpeed;
+uniform float uBuoyancy;
+uniform float uTurbulence;
+varying vec2 vUv;
+varying vec3 vNormal;
+varying vec3 vLocalPos;
+varying vec3 vViewPosition;
+${_VF_SNOISE}
+void main() {
+  vUv = uv;
+  vec3 pos = position;
+  vec3 normDir = normalize(normal);
+  float risePin = uv.y;
+  float n = snoise(vec3(pos.xz * 12.0, risePin * 4.5 - uTime * uSpeed));
+  float nCurl = snoise(vec3(pos.xy * 18.0 + 2.3, uTime * uSpeed * 0.8));
+  pos.y += pow(risePin, 1.4) * (0.06 + max(0.0, n) * 0.14) * uBuoyancy * uTurbulence;
+  pos.xz += normDir.xz * (n * 0.035 + nCurl * 0.015) * (0.35 + risePin * 0.85) * uTurbulence;
+  vLocalPos = pos;
+  vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+  vViewPosition = -mvPosition.xyz;
+  vNormal = normalize(normalMatrix * normal);
+  gl_Position = projectionMatrix * mvPosition;
+}`;
+
+// ── FIRE HAND fragment shader ──
+const FS_HAND = `
+uniform float uTime;
+uniform float uSpeed;
+uniform float uIntensity;
+uniform float uIsSmoke;
+varying vec2 vUv;
+varying vec3 vNormal;
+varying vec3 vLocalPos;
+varying vec3 vViewPosition;
+${_VF_FBM.replace('p = p * 2.02 + vec3(0.0, 0.0, -uTime * uSpeed * 0.35);', 'p = p * 2.02 + vec3(0.0, -uTime * uSpeed * 0.4, 0.0);')}
+void main() {
+  vec3 p = vec3(vUv.x * 5.0, vUv.y * 4.2 - uTime * uSpeed * 0.85, uTime * 0.45);
+  float f = fbm(p + 1.4 * fbm(p - uTime * uSpeed * 0.4));
+  vec3 viewDir = normalize(vViewPosition);
+  float ndotv = abs(dot(normalize(vNormal), viewDir));
+  float rimGlow = pow(1.0 - ndotv, 1.25);
+  float softEdge = pow(ndotv, 0.65);
+  float baseWrap = smoothstep(0.0, 0.18, vUv.y);
+  float tipErode = smoothstep(vUv.y * 0.78 - 0.04, vUv.y * 0.78 + 0.22, f);
+  float alpha = tipErode * baseWrap * (0.45 + rimGlow * 0.65) * softEdge * (1.0 - smoothstep(0.75, 1.0, vUv.y));
+  if (uIsSmoke > 0.5) {
+    vec3 smokeCol = mix(vec3(0.08, 0.05, 0.05), vec3(0.35, 0.04, 0.01), tipErode);
+    gl_FragColor = vec4(smokeCol, alpha * 0.45 * vUv.y * uIntensity);
+    return;
+  }
+  float heat = clamp(tipErode * (1.2 - vUv.y * 0.55), 0.0, 1.0);
+  ${_VF_PALETTE}
+  if (vUv.y < 0.35) {
+    float coreMask = (1.0 - vUv.y / 0.35) * smoothstep(0.62, 0.94, heat);
+    col = mix(col, vec3(0.75, 0.92, 1.0), coreMask); // blue-white knuckle/palm heat
+  }
+  gl_FragColor = vec4(col, clamp(alpha * 0.92 * uIntensity, 0.0, 1.0));
+}`;
+
+// ── tiny additive glow core (projectile hearts / burst flash) ──
+const VS_CORE = `
+uniform float uTime;
+varying vec3 vN;
+void main() {
+  vN = normalize(normalMatrix * normal);
+  vec3 pos = position * (1.0 + 0.06 * sin(uTime * 31.0) + 0.04 * sin(uTime * 57.0));
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+}`;
+const FS_CORE = `
+uniform float uTime;
+uniform float uFlash;
+varying vec3 vN;
+void main() {
+  float pulse = 0.72 + 0.2 * sin(uTime * 26.0) + 0.08 * sin(uTime * 61.0);
+  vec3 col = mix(vec3(1.0, 0.85, 0.45), vec3(1.0, 0.5, 0.12), 0.45 + 0.3 * sin(uTime * 17.0));
+  col = mix(col, vec3(0.85, 0.95, 1.0), uFlash * 0.55);
+  float edge = smoothstep(0.0, 0.75, abs(normalize(vN).z));   // soft sphere edge, never a flat disc
+  gl_FragColor = vec4(col, pulse * uFlash * uFlash * edge);
+}`;
+
+// ═══════════════════════════════════════════════════════════════════
+const VolFire = {
+  UT: { value: 0 },          // ONE shared clock uniform for every flame in the game
+  clock: 0,
+  ready: false,
+  kit: {},                   // name → BufferGeometry (from fire-kit.glb)
+  live: new Set(),           // self-animating effects
+  _tried: false,
+  _fbGeo: null,
+  _z: null, _va: null, _vb: null,
+
+  init() {
+    if (this._tried) return;
+    this._tried = true;
+    this._z = new THREE.Vector3(0, 0, 1);
+    this._va = new THREE.Vector3();
+    this._vb = new THREE.Vector3();
+    const done = () => { this.ready = true; };
+    try {
+      makeGLTFLoader().loadAsync('models/fire/fire-kit.glb')
+        .then((g) => {
+          g.scene.traverse((o) => {
+            if (o.isMesh && o.geometry) {
+              o.geometry.userData.vfShared = true;
+              this.kit[o.name] = o.geometry;
+            }
+          });
+          console.log('[volfire] fire kit ready — ' + Object.keys(this.kit).length + ' template meshes');
+          done();
+        })
+        .catch((e) => { console.warn('[volfire] kit unavailable — procedural fallback active', e && (e.message || e)); done(); });
+    } catch (e) { done(); }
+  },
+
+  // geometry lookup: kit first, identical procedural fallback second
+  geo(name) {
+    if (this.kit[name]) return this.kit[name];
+    if (!this._fbGeo) this._fbGeo = buildFireGeometries(THREE);
+    const g = this._fbGeo[name];
+    if (g) g.userData.vfShared = true;
+    return g;
+  },
+
+  // material pair factory — fresh uniforms per instance, SHARED clock object,
+  // so one GL program total per shader pair and a single uTime update per frame
+  mkMats(vs, fs, extraFn, smokeSide) {
+    const fx = extraFn();
+    const fire = new THREE.ShaderMaterial({
+      uniforms: Object.assign({ uTime: this.UT, uIsSmoke: { value: 0 } }, fx),
+      vertexShader: vs, fragmentShader: fs,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const su = Object.assign({ uTime: this.UT, uIsSmoke: { value: 1 } }, extraFn());
+    const smoke = new THREE.ShaderMaterial({
+      uniforms: su,
+      vertexShader: vs, fragmentShader: fs,
+      transparent: true, depthWrite: false,
+      side: smokeSide || THREE.FrontSide,
+      blending: THREE.NormalBlending,
+    });
+    return { fire, smoke };
+  },
+
+  mesh(geoName, mat) {
+    const g = this.geo(geoName);
+    if (!g) return null;
+    const m = new THREE.Mesh(g, mat);
+    m.userData.vfShared = true;
+    m.frustumCulled = false;
+    return m;
+  },
+
+  reg(o) { this.live.add(o); },
+  kill(o) { o._dead = true; },
+
+  // ── per-frame: clock, live effects, burning hands, flight jets ──
+  frame(dt) {
+    if (!this._tried) this.init();
+    this.clock += dt;
+    this.UT.value = this.clock;
+    for (const o of [...this.live]) {
+      if (o._dead) { this.live.delete(o); continue; }
+      o.tick(dt);
+    }
+    this.tickHands(dt);
+    this.tickJets(dt);
+  },
+
+  // ═══════ FIRE STREAM (G) + FLIGHT palm jets ═══════
+  makeStream(opts = {}) {
+    const len = opts.maxLength || 8;
+    const radius = opts.radius || 1;
+    const { fire, smoke } = this.mkMats(VS_STREAM, FS_STREAM, () => ({
+      uSpeed: { value: opts.speed ?? 4.5 },
+      uBuoyancy: { value: opts.buoyancy ?? 0.85 },
+      uTurbulence: { value: opts.turbulence ?? 1.2 },
+    }));
+    const g = new THREE.Group();
+    const so = this.mesh('S_smoke', smoke); if (so) { so.renderOrder = 1; g.add(so); }
+    const so1 = this.mesh('S_outer', fire); if (so1) { so1.renderOrder = 2; g.add(so1); }
+    for (let i = 0; i < 3; i++) { const f = this.mesh('S_fin' + i, fire); if (f) { f.renderOrder = 2; g.add(f); } }
+    let nozzle = null, mid = null;
+    if (!opts.noLights && !G.isMobile) {
+      nozzle = new THREE.PointLight(0xff7711, 3.2, 6.0); nozzle.position.set(0, 0, 0.2);
+      mid = new THREE.PointLight(0xff4400, 2.6, 12.0); mid.position.set(0, 0, len * 0.5);
+      g.add(nozzle, mid);
+    }
+    g.scale.set(radius, radius, 0.01);
+    G.scene.add(g);   // world-space jet — the game aims it via aimStream()
+    const o = {
+      group: g, _dead: false, flick: Math.random() * 9,
+      setLength(l) {
+        g.scale.z = Math.max(0.01, l);
+        if (mid) mid.position.z = Math.min(l, len) * 0.5;
+      },
+      tick(dt) {
+        o.flick += dt;
+        if (nozzle) {
+          const f = Math.sin(o.flick * 28.0) * 0.25 + Math.cos(o.flick * 47.0) * 0.15;
+          nozzle.intensity = 3.2 + f;
+          mid.intensity = 2.6 + f * 0.8;
+        }
+      },
+      dispose() { o._dead = true; if (g.parent) g.parent.remove(g); fire.dispose(); smoke.dispose(); },
+    };
+    this.reg(o);
+    return o;
+  },
+
+  // place a stream in world space: base at `px,py,pz`, jet along `dx,dy,dz`
+  aimStream(o, px, py, pz, dx, dy, dz, len) {
+    this._va.set(dx, dy, dz).normalize();
+    o.group.position.set(px, py, pz);
+    o.group.quaternion.setFromUnitVectors(this._z, this._va);
+    o.setLength(len);
+  },
+
+  // ═══════ FIRE REPULSE (X) — the radial ground flame wave ═══════
+  spawnRepulse(pos, R) {
+    const { fire, smoke } = this.mkMats(VS_REPULSE, FS_REPULSE, () => ({
+      uProgress: { value: 0 },
+      uSpeed: { value: 5.0 },
+      uBuoyancy: { value: 0.65 },
+      uTurbulence: { value: 1.35 },
+    }), THREE.DoubleSide);
+    const g = new THREE.Group();
+    const rs = this.mesh('R_smoke', smoke); if (rs) { rs.renderOrder = 1; g.add(rs); }
+    g.add(this.mesh('R_main', fire));
+    g.add(this.mesh('R_upper', fire));
+    for (let i = 0; i < 6; i++) { const f = this.mesh('R_fin' + i, fire); if (f) g.add(f); }
+    const light = new THREE.PointLight(0xff6a00, 0, R * 2.5);
+    light.position.set(0, 0.6, 0);
+    g.add(light);
+    g.position.set(pos.x, Math.max(0.05, pos.y || 0) + 0.02, pos.z);
+    g.scale.setScalar(0.12);
+    G.scene.add(g);
+    const o = {
+      group: g, _dead: false, t: 0,
+      tick(dt) {
+        o.t += dt / 0.75;
+        const p = Math.min(1, o.t);
+        const ease = 1 - Math.pow(1 - p, 2.6);
+        g.scale.setScalar(0.12 + 0.88 * ease);
+        fire.uniforms.uProgress.value = p;
+        smoke.uniforms.uProgress.value = p;
+        light.intensity = 30 * (1 - p);
+        if (p >= 1) { o._dead = true; if (g.parent) g.parent.remove(g); fire.dispose(); smoke.dispose(); }
+      },
+    };
+    this.reg(o);
+    return o;
+  },
+
+  // ═══════ IMPACT BURST — fireball mini explosion / trail detonation ═══════
+  spawnBurst(pos, s = 1) {
+    const { fire, smoke } = this.mkMats(VS_REPULSE, FS_REPULSE, () => ({
+      uProgress: { value: 0 },
+      uSpeed: { value: 5.5 },
+      uBuoyancy: { value: 0.6 },
+      uTurbulence: { value: 1.4 },
+    }), THREE.DoubleSide);
+    const coreMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: this.UT, uFlash: { value: 1 } },
+      vertexShader: VS_CORE, fragmentShader: FS_CORE,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    });
+    const g = new THREE.Group();
+    const bs = this.mesh('B_wave', smoke); if (bs) { bs.renderOrder = 1; g.add(bs); }
+    g.add(this.mesh('B_wave', fire));
+    const core = this.mesh('B_core', coreMat);
+    if (core) { core.renderOrder = 3; core.scale.setScalar(0.55); g.add(core); }
+    g.position.set(pos.x, Math.max(0.12, pos.y || 0.5), pos.z);
+    g.scale.setScalar(s * 0.14);
+    G.scene.add(g);
+    const o = {
+      group: g, _dead: false, t: 0,
+      tick(dt) {
+        o.t += dt / 0.5;
+        const p = Math.min(1, o.t);
+        const ease = 1 - Math.pow(1 - p, 2.4);
+        g.scale.setScalar(s * (0.14 + 0.86 * ease));
+        fire.uniforms.uProgress.value = p;
+        smoke.uniforms.uProgress.value = p;
+        coreMat.uniforms.uFlash.value = 1 - p;
+        if (p >= 1) {
+          o._dead = true;
+          if (g.parent) g.parent.remove(g);
+          fire.dispose(); smoke.dispose(); coreMat.dispose();
+        }
+      },
+    };
+    this.reg(o);
+    return o;
+  },
+
+  // ═══════ FIRE TRAIL (C) — ground-hugging flame ribbon with advancing front ═══════
+  spawnTrail(x, z, dx, dz, range) {
+    const { fire, smoke } = this.mkMats(VS_TRAIL, FS_TRAIL, () => ({
+      uSpread: { value: 0 },
+      uBurnFade: { value: 0 },
+      uSpeed: { value: 4.8 },
+      uBuoyancy: { value: 0.75 },
+      uTurbulence: { value: 1.25 },
+    }), THREE.DoubleSide);
+    const g = new THREE.Group();
+    const ts = this.mesh('T_smoke', smoke); if (ts) { ts.renderOrder = 1; g.add(ts); }
+    g.add(this.mesh('T_core', fire));
+    g.add(this.mesh('T_outer', fire));
+    g.add(this.mesh('T_left', fire));
+    g.add(this.mesh('T_right', fire));
+    const frontLight = new THREE.PointLight(0xff8822, 2.4, 8.0);
+    frontLight.position.set(0, 0.5, 0);
+    const trailLight = new THREE.PointLight(0xff4400, 1.8, 12.0);
+    trailLight.position.set(0, 0.4, range * 0.5);
+    if (!G.isMobile) g.add(frontLight, trailLight);
+    g.position.set(x, 0.02, z);
+    g.rotation.y = Math.atan2(dx, dz);
+    g.scale.set(1, 1, range);
+    G.scene.add(g);
+    const o = {
+      group: g, _dead: false, burn: -1,
+      setFront(f) {
+        fire.uniforms.uSpread.value = f;
+        smoke.uniforms.uSpread.value = f;
+        frontLight.position.z = f * range;
+        trailLight.position.z = f * range * 0.5;
+        frontLight.intensity = 1.6 + f * 1.4;
+      },
+      burnout() { if (o.burn < 0) o.burn = 0; },
+      tick(dt) {
+        if (o.burn >= 0) {
+          o.burn += dt / 0.38;
+          const bf = Math.min(1, o.burn);
+          fire.uniforms.uBurnFade.value = bf;
+          smoke.uniforms.uBurnFade.value = bf;
+          frontLight.intensity = Math.max(0, 3 - bf * 3.4);
+          if (bf >= 1) { o._dead = true; if (g.parent) g.parent.remove(g); fire.dispose(); smoke.dispose(); }
+        }
+      },
+    };
+    this.reg(o);
+    return o;
+  },
+
+  // ═══════ FIRE SHIELD (E) — the living-flame bubble with impact ripples ═══════
+  makeShield(r) {
+    const { fire, smoke } = this.mkMats(VS_SHIELD, FS_SHIELD, () => ({
+      uSpeed: { value: 3.2 },
+      uBuoyancy: { value: 0.45 },
+      uTurbulence: { value: 1.15 },
+      uRimPower: { value: 1.8 },
+      uHitPoint: { value: new THREE.Vector3(0, 0, 1) },
+      uHitPulse: { value: 0 },
+    }));
+    const g = new THREE.Group();
+    g.add(this.mesh('SH_inner', fire));
+    const sh = this.mesh('SH_smoke', smoke);
+    if (sh) { sh.scale.setScalar(1.07); sh.renderOrder = 1; g.add(sh); }
+    const light = new THREE.PointLight(0xff6a00, 2.8, r * 4.5);
+    light.position.set(0, 0.3, 0);
+    g.add(light);
+    g.scale.setScalar(r);
+    let pulse = 0;
+    const o = {
+      group: g, _dead: false,
+      onHit(worldPoint) {
+        this._va = this._va || new THREE.Vector3();
+        const local = g.worldToLocal(this._va.set(worldPoint.x, worldPoint.y, worldPoint.z)).normalize();
+        fire.uniforms.uHitPoint.value.copy(local);
+        smoke.uniforms.uHitPoint.value.copy(local);
+        pulse = 1;
+      },
+      tick(dt) {
+        if (pulse > 0) {
+          pulse = Math.max(0, pulse - dt * 1.05);
+          fire.uniforms.uHitPulse.value = pulse;
+          smoke.uniforms.uHitPulse.value = pulse;
+        }
+      },
+      dispose() {
+        o._dead = true;
+        if (g.parent) g.parent.remove(g);
+        fire.dispose(); smoke.dispose();
+      },
+    };
+    this.reg(o);
+    return o;
+  },
+
+  // ═══════ FIRE COMBO (F) — slash crescent / sweep kick / palm impulse ═══════
+  makeCombo(e) {
+    const root = new THREE.Group();
+    const stageDefs = [
+      { pfx: 'C_slash', fins: 4, pos: [0, 1.25, 0.75], rot: [0.35, -0.35, -Math.PI * 0.28], dur: 0.42 },
+      { pfx: 'C_sweep', fins: 5, pos: [0, 0.22, 0.35], rot: [-Math.PI / 2, 0, -Math.PI * 0.52], dur: 0.5 },
+      { pfx: 'C_imp', fins: 0, pos: [0, 1.3, 0.55], rot: [0, 0, 0], dur: 0.55 },
+    ];
+    const stages = stageDefs.map((d) => {
+      const mats = this.mkMats(VS_COMBO, FS_COMBO, () => ({
+        uProgress: { value: 0 },
+        uSpeed: { value: 5.0 },
+        uBuoyancy: { value: 0.85 },
+        uTurbulence: { value: 1.3 },
+      }), THREE.DoubleSide);
+      const grp = new THREE.Group();
+      const torusName = d.pfx === 'C_imp' ? 'C_imp_cone' : d.pfx + '_torus';
+      const smokeName = d.pfx === 'C_imp' ? 'C_imp_smoke' : d.pfx + '_smoke';
+      const t2 = this.mesh(smokeName, mats.smoke); if (t2) { t2.renderOrder = 1; grp.add(t2); }
+      const t1 = this.mesh(torusName, mats.fire); if (t1) grp.add(t1);
+      for (let f = 0; f < d.fins; f++) { const fm = this.mesh(d.pfx + '_fin' + f, mats.fire); if (fm) grp.add(fm); }
+      grp.position.fromArray(d.pos);
+      grp.rotation.set(d.rot[0], d.rot[1], d.rot[2]);
+      grp.visible = false;
+      root.add(grp);
+      // the impulse's flat radial shockwave ring
+      let wave = null;
+      if (d.pfx === 'C_imp') {
+        wave = this.mesh('C_imp_wave', mats.fire);
+        if (wave) {
+          wave.rotation.x = -Math.PI / 2;
+          wave.position.set(0, -1.18, 1.0);
+          wave.visible = false;
+          grp.add(wave);
+        }
+      }
+      return { d, mats, grp, wave, t: -1 };
+    });
+    if (e && e.holder) e.holder.add(root);
+    const o = {
+      root, _dead: false,
+      fire(s) {
+        const st = stages[s];
+        if (!st) return;
+        st.t = 0;
+        st.grp.visible = true;
+        if (st.wave) st.wave.visible = true;
+      },
+      tick(dt) {
+        for (const st of stages) {
+          if (st.t < 0) continue;
+          st.t += dt;
+          const p = Math.min(1, st.t / st.d.dur);
+          st.mats.fire.uniforms.uProgress.value = p;
+          st.mats.smoke.uniforms.uProgress.value = p;
+          st.grp.scale.setScalar(0.55 + 0.65 * (1 - Math.pow(1 - p, 2.2)));
+          if (st.wave) st.wave.scale.setScalar(1 + p * 2.6);
+          if (p >= 1) { st.grp.visible = false; if (st.wave) st.wave.visible = false; st.t = -1; }
+        }
+      },
+      dispose() {
+        o._dead = true;
+        if (root.parent) root.parent.remove(root);
+        for (const st of stages) { st.mats.fire.dispose(); st.mats.smoke.dispose(); }
+      },
+    };
+    this.reg(o);
+    return o;
+  },
+
+  // ═══════ FIREBALL + CHARGED LANCE projectiles ═══════
+  makeProjectile(streak, c) {
+    const { fire, smoke } = this.mkMats(VS_STREAM, FS_STREAM, () => ({
+      uSpeed: { value: 4.5 },
+      uBuoyancy: { value: streak ? 0.3 : 0.55 },
+      uTurbulence: { value: 1.2 },
+    }));
+    const coreMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: this.UT, uFlash: { value: 0.55 } },
+      vertexShader: VS_CORE, fragmentShader: FS_CORE,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    });
+    const g = new THREE.Group();
+    const core = this.mesh('FB_core', coreMat);
+    if (core) g.add(core);
+    if (streak) {
+      const l = this.mesh('FB_lance', fire);
+      if (l) g.add(l);
+    } else {
+      const sm = this.mesh('FB_smoke', smoke);
+      if (sm) { sm.renderOrder = 1; g.add(sm); }
+      const sh = this.mesh('FB_shroud', fire);
+      if (sh) g.add(sh);
+    }
+    return { group: g, mats: fire, smokeMats: smoke, coreMat };
+  },
+  disposeProjectile(pr) {
+    if (!pr) return;
+    pr.mats.dispose(); pr.smokeMats.dispose(); pr.coreMat.dispose();
+  },
+
+  // ═══════ FIRE HAND — every fire ability wraps the casting hands in flame,
+  // burning on until 0.75 s after the move ends ═══════
+  handPulse(e, dur) {
+    if (!e || e.elem !== 'fire') return;
+    const until = this.clock + dur;
+    if (!(e._fhUntil > this.clock)) e._fhSince = this.clock;
+    e._fhUntil = Math.max(e._fhUntil || 0, until);
+  },
+
+  makeHand() {
+    const { fire, smoke } = this.mkMats(VS_HAND, FS_HAND, () => ({
+      uSpeed: { value: 4.8 },
+      uBuoyancy: { value: 0.95 },
+      uTurbulence: { value: 1.25 },
+      uIntensity: { value: 0 },
+    }));
+    const g = new THREE.Group();
+    g.add(this.mesh('H_wrap', fire));
+    g.add(this.mesh('H_crown', fire));
+    g.add(this.mesh('H_smoke', smoke));
+    for (let i = 0; i < 3; i++) { const f = this.mesh('H_fin' + i, fire); if (f) g.add(f); }
+    const light = new THREE.PointLight(0xff6a00, 0, 3.2);
+    light.position.set(0, 0.06, 0.04);
+    if (!G.isMobile) g.add(light);
+    g.scale.set(0.16, 0.34, 0.16);
+    g.position.set(0, 0.06, 0.01);
+    g.visible = false;
+    const o = {
+      group: g, _dead: false,
+      setIntensity(x) {
+        fire.uniforms.uIntensity.value = x;
+        smoke.uniforms.uIntensity.value = x;
+        light.intensity = 2.2 * x;
+      },
+      dispose() { o._dead = true; if (g.parent) g.parent.remove(g); fire.dispose(); smoke.dispose(); },
+    };
+    return o;
+  },
+
+  attachHands(e) {
+    if (!e.char || !e.char.bones) return;
+    const L = this.makeHand(), R = this.makeHand();
+    if (e.char.bones.leftHand) e.char.bones.leftHand.add(L.group);
+    if (e.char.bones.rightHand) e.char.bones.rightHand.add(R.group);
+    e._fh = { L, R };
+  },
+
+  disposeHands(e) {
+    if (!e._fh) return;
+    e._fh.L.dispose();
+    e._fh.R.dispose();
+    e._fh = null;
+    e._fhUntil = 0;
+  },
+
+  tickHands(dt) {
+    for (const e of G.entities) {
+      if (e.elem !== 'fire') { if (e._fh) this.disposeHands(e); continue; }
+      const on = e.alive && this.clock < (e._fhUntil || 0);
+      if (!on) {
+        if (e._fh) this.disposeHands(e);
+        continue;
+      }
+      if (!e._fh) this.attachHands(e);
+      if (!e._fh) continue;
+      const rise = Math.min(1, (this.clock - (e._fhSince || this.clock)) / 0.14);
+      const fade = Math.max(0, Math.min(1, ((e._fhUntil || 0) - this.clock) / 0.35)); // burns out over the last 0.35 s
+      const inten = rise * fade;
+      e._fh.L.setIntensity(inten);
+      e._fh.R.setIntensity(inten);
+      e._fh.L.group.visible = inten > 0.02;
+      e._fh.R.group.visible = inten > 0.02;
+    }
+  },
+
+  // ═══════ FLIGHT — the two palm jets (same look as the fire stream) ═══════
+  tickJets(dt) {
+    for (const e of G.entities) {
+      const on = e.alive && e._flying && e.elem === 'fire';
+      if (on && !e._fj) {
+        if (!e.char || !e.char.bones) continue;
+        e._fj = {
+          L: this.makeStream({ maxLength: 1.8, radius: 0.24, speed: 5.5, buoyancy: 0.15, turbulence: 1.0 }),
+          R: this.makeStream({ maxLength: 1.8, radius: 0.24, speed: 5.5, buoyancy: 0.15, turbulence: 1.0 }),
+        };
+      }
+      if (!on && e._fj) {
+        e._fj.L.dispose();
+        e._fj.R.dispose();
+        e._fj = null;
+        continue;
+      }
+      if (!on || !e._fj) continue;
+      const thr = Math.hypot(e.vel.x, e.vel.y, e.vel.z);
+      const len = 1.0 + Math.min(1.7, thr * 0.12) + Math.sin(this.clock * 23) * 0.08;
+      for (const [hand, jet] of [['leftHand', e._fj.L], ['rightHand', e._fj.R]]) {
+        e.handWorld(hand, this._vb);
+        const dx = -e.vel.x - (hand === 'leftHand' ? 0.0 : 0.0);
+        const dy = -e.vel.y - 0.6;
+        const dz = -e.vel.z;
+        const l = Math.hypot(dx, dy, dz) || 1;
+        jet.group.position.copy(this._vb);
+        jet.group.position.addScaledVector(this._va.set(dx / l, dy / l, dz / l), 0.12);
+        this._va.set(dx / l, dy / l, dz / l);
+        jet.group.quaternion.setFromUnitVectors(this._z, this._va);
+        jet.setLength(len);
+      }
+    }
+  },
+  disposeJets(e) {
+    if (!e._fj) return;
+    e._fj.L.dispose();
+    e._fj.R.dispose();
+    e._fj = null;
+  },
+};
+
+
 // ══════ 08-ui.mjs ══════
 // ============================================================
 // ELEMENTAL — UI: screens, HUD, touch controls
@@ -16194,9 +17487,6 @@ const AB_ICONS = {
     '<path d="M16.6 8.9c.6-2.5 2.5-3.3 4.6-2.9-1.3 1.2-1.5 2.5-.8 4-1.8.4-3.2-.2-3.8-1.1z" fill="currentColor" stroke="none"/>'),
   // REPULSE — the caster dot with shockwave rings radiating out
   repulse: _ico([], '<circle cx="12" cy="12" r="2.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="5.4"/><circle cx="12" cy="12" r="8.6" opacity="0.6"/><circle cx="12" cy="12" r="11" opacity="0.3"/>'),
-  // INFERNO — the avatar-state torrent: tall flame over churning fire waves
-  inferno: _ico(['M4 21.5h16', 'M6.5 18.6c1.8-1.6 3.6-1.6 5.5 0s3.7 1.6 5.5 0'],
-    '<path d="M12 3.2c2.6 3.4 5.8 5.4 5.8 9.6a5.8 5.8 0 0 1-11.6 0c0-2.4 1.2-4.2 2.7-5.8-.4 2.1.6 3.3 2.1 3.8-1.6-2.6-1-5.4 1-7.6z" fill="currentColor" opacity="0.3" stroke="none"/>'),
   // LIGHTNING — the classic double-jag bolt (ELECTROKINESIS' Q)
   lightning: _ico([], '<path d="M13.4 2.2L5.4 13.4h5.2L8.6 21.8l10-12.4h-5.3l1.5-7.2z" fill="currentColor" opacity="0.35" stroke="none"/><path d="M13.4 2.2L5.4 13.4h5.2L8.6 21.8l10-12.4h-5.3l1.5-7.2z"/>'),
   // FIRE TRAIL — a burning head skimming the ground, burning patches behind
@@ -16411,7 +17701,7 @@ const UI = {
       sunflower: ['ab-b', CFG.SF_CD, CFG.SF_COST], vinegrab: ['ab-g', CFG.VG_CD, CFG.VG_COST],
       rootshield: ['ab-e', CFG.RSH_CD, CFG.RSH_COST],
     } : {
-      fireball: ['ab-q', CFG.FB_CD, CFG.FB_COST], kick: ['ab-f', CFG.KICK_CD, CFG.KICK_COST], inferno: ['ab-b', CFG.INF_CD, CFG.INF_COST], repulse: ['ab-x', CFG.RP_CD, CFG.RP_COST], stream: ['ab-g', CFG.STREAM_CD, CFG.STREAM_COST], firetrail: ['ab-c', CFG.FT_CD, CFG.FT_COST], airshield: ['ab-e', CFG.ASH_CD, CFG.ASH_COST],
+      fireball: ['ab-q', CFG.FB_CD, CFG.FB_COST], kick: ['ab-f', CFG.KICK_CD, CFG.KICK_COST], repulse: ['ab-x', CFG.RP_CD, CFG.RP_COST], stream: ['ab-g', CFG.STREAM_CD, CFG.STREAM_COST], firetrail: ['ab-c', CFG.FT_CD, CFG.FT_COST], airshield: ['ab-e', CFG.ASH_CD, CFG.ASH_COST],
     };
     // ACTIVE-move aura: the running move keeps its button lit even after the
     // cast consumed the armed state — no more wasted moves or confused taps
@@ -16427,7 +17717,7 @@ const UI = {
     const show = {
       'ab-q': true,
       'ab-f': !electro,
-      'ab-b': !earth && !water && !electro && !ice,
+      'ab-b': !earth && !water && !electro && !ice && me.elem !== 'fire',   // B was INFERNO — removed in v7.0 (air keeps TORNADO on B)
       'ab-r': air || water || earth || electro,
       'ab-v': air || earth || ice,
       'ab-x': !air,
@@ -16446,7 +17736,7 @@ const UI = {
     // G showing; earth had no R (wall) on touch at all.
     // touch tray: the SAME visibility map as the desktop bar (one source of truth)
     const tbShow = {
-      'tb-q': true, 'tb-f': !electro, 'tb-b': !earth && !water && !electro && !ice,
+      'tb-q': true, 'tb-f': !electro, 'tb-b': !earth && !water && !electro && !ice && me.elem !== 'fire',
       'tb-r': air || water || earth || electro, 'tb-v': air || earth || ice,
       'tb-x': !air, 'tb-z': earth,
       'tb-c': water || (!earth && !water && !air && !electro),
@@ -16788,7 +18078,7 @@ const UI = {
       ? { 'ab-q': ['Q', 10, 'FROST', 'icespikes'], 'ab-f': ['F', 80, 'ICE SPIKES', 'icespikes'], 'ab-c': ['C', 50, 'ICE SPIKE TRAIL', 'firetrail'], 'ab-x': ['X', 50, 'FROST NOVA', 'repulse'], 'ab-v': ['V', 100, 'ICE IMPALEMENT', 'icespikes'], 'ab-g': ['G', '5/s', 'ICE STREAM', 'stream'], 'ab-e': ['E', 40, 'ICE BUBBLE', 'airshield'] }
       : plant
       ? { 'ab-q': ['Q', 50, 'THORN GRIP', 'thorngrip'], 'ab-v': ['V', 50, 'SPORES', 'spores'], 'ab-b': ['B', 150, 'SUN FLOWER', 'sunflower'], 'ab-g': ['G', 85, 'VINE GRAB', 'vinegrab'], 'ab-e': ['E', 40, 'ROOT SHIELD', 'rootshield'] }
-      : { 'ab-q': ['Q', 20, 'FIREBALL', 'fireball'], 'ab-f': ['F', 40, 'FLAME KICK', 'kick'], 'ab-x': ['X', 40, 'REPULSE', 'repulse'], 'ab-b': ['B', 125, 'INFERNO', 'inferno'], 'ab-e': ['E', 40, 'FIRE BUBBLE', 'airshield'], 'ab-g': ['G', '5/s', 'FIRE STREAM', 'stream'], 'ab-c': ['C', 60, 'FIRE TRAIL', 'firetrail'] };
+      : { 'ab-q': ['Q', 20, 'FIREBALL', 'fireball'], 'ab-f': ['F', 40, 'FIRE COMBO', 'kick'], 'ab-x': ['X', 40, 'REPULSE', 'repulse'], 'ab-e': ['E', 40, 'FIRE BUBBLE', 'airshield'], 'ab-g': ['G', '5/s', 'FIRE STREAM', 'stream'], 'ab-c': ['C', 60, 'FIRE TRAIL', 'firetrail'] };
     for (const [id, [key, cost, label, ico]] of Object.entries(labels)) {
       const el = $(id);
       if (!el) continue;
@@ -16814,7 +18104,7 @@ const UI = {
       'tb-e': 'airshield',
       'tb-r': air ? 'bubble' : water ? 'waterbubble' : earth ? 'wall' : electro ? 'lightning' : null,
       'tb-v': air ? 'levitate' : earth ? 'rockslam' : ice ? 'icespikes' : null,
-      'tb-b': air ? 'tornado' : (!earth && !water && !electro && !ice) ? 'inferno' : null,
+      'tb-b': air ? 'tornado' : null,
       'tb-c': water ? 'wave' : ice ? 'firetrail' : (!earth && !air && !water && !electro) ? 'firetrail' : null,
       'tb-g': (!earth) ? 'stream' : null };
     if (plant) Object.assign(touchIco, { 'tb-q': 'thorngrip', 'tb-v': 'spores', 'tb-b': 'sunflower', 'tb-g': 'vinegrab', 'tb-e': 'rootshield', 'tb-f': null, 'tb-x': null, 'tb-z': null, 'tb-c': null, 'tb-r': null });
@@ -19262,7 +20552,8 @@ const Game = {
   },
   spawnFireTrail(owner, x, z, dx, dz, visualOnly) {
     G.fireTrails = G.fireTrails || [];
-    G.fireTrails.push({ owner, x, z, dx, dz, traveled: 0, ttl: CFG.FT_RANGE / CFG.FT_SPEED + 0.5, patchAcc: 0, visualOnly, mesh: null });
+    G.fireTrails.push({ owner, x, z, dx, dz, traveled: 0, ttl: CFG.FT_RANGE / CFG.FT_SPEED + 0.5, patchAcc: 0, visualOnly, mesh: null,
+      vol: VolFire.ready ? VolFire.spawnTrail(x, z, dx, dz, CFG.FT_RANGE) : null });   // v7.0 volumetric ribbon
     VFX.fire({ x, y: 0.35, z }, { x: dx * 4, y: 1.4, z: dz * 4 }, 0.5, 0.7, { turb: 2 });
   },
   updateFireTrails(dt) {
@@ -19273,8 +20564,9 @@ const Game = {
       const step = CFG.FT_SPEED * dt;
       tr.x += tr.dx * step; tr.z += tr.dz * step;
       tr.traveled += step;
+      if (tr.vol) tr.vol.setFront(Math.min(1, tr.traveled / CFG.FT_RANGE));
       // the burning head of the trail
-      if (Math.random() < dt * 30) {
+      if (!tr.vol && Math.random() < dt * 30) {
         _sp.x = tr.x + rand(-0.2, 0.2); _sp.y = 0.35; _sp.z = tr.z + rand(-0.2, 0.2);
         _sv.x = tr.dx * 3 + rand(-0.8, 0.8); _sv.y = rand(1.6, 3.0); _sv.z = tr.dz * 3 + rand(-0.8, 0.8);
         VFX.fire(_sp, _sv, rand(0.35, 0.6), rand(0.45, 0.75), { turb: 2.2, buoy: 1.8 });
@@ -19328,6 +20620,8 @@ const Game = {
   },
   explodeFireTrail(tr) {
     const bx = tr.x, bz = tr.z;
+    if (tr.vol) { tr.vol.burnout(); tr.vol = null; }
+    if (VolFire.ready) VolFire.spawnBurst({ x: bx, y: 0.75, z: bz }, 1.9);   // v7.0 volumetric detonation
     VFX.explode({ x: bx, y: 0.7, z: bz }, 1.3);
     addShake(0.5);
     SFX.thud({ x: bx, y: 1, z: bz });
@@ -19886,7 +21180,7 @@ const Game = {
       fb.ownerEnt = e;
     }
     if (m.kind === 'kick') {
-      // remote flame-kick lance (cone, charge-scaled)
+      // remote charged lance (volumetric cone, charge-scaled)
       const origin = new THREE.Vector3(m.p[0], m.p[1], m.p[2]);
       const dir = new THREE.Vector3(m.d[0], m.d[1], m.d[2]).normalize();
       const fb = VFX.spawnFireball(m.id, origin, dir, { pid: m.pid, dmg: m.dmg || CFG.KICK_DMG, c: m.c, fromRemote: true, streak: true, life: m.lf, gs: !!m.gs });
@@ -19894,6 +21188,16 @@ const Game = {
       fb.ownerEnt = e;
       e.setState('kick', true);
       e.actionTimer = CFG.KICK_LOCK; e.actionDur = CFG.KICK_LOCK;
+    }
+    if (m.kind === 'kickcombo') {
+      // v7.0 remote FIRE COMBO: the same three volumetric beats — damage
+      // flows from the caster's client via the standard hit routing
+      e.setState('kick', true);
+      e.actionTimer = CFG.FC_DUR; e.actionDur = CFG.FC_DUR;
+      e._combo = { c: m.c || 1, fired: [false, false, false] };
+      if (e._comboVfx) e._comboVfx.dispose();
+      e._comboVfx = VolFire.makeCombo(e);
+      VolFire.handPulse(e, CFG.FC_DUR + 0.75);
     }
     if (m.kind === 'lightning') {
       e.setState('lightning', true);
@@ -20273,12 +21577,13 @@ const Game = {
         else if (slot === 'stream') kind = 'vinegrab';
         else kind = null;
       } else {
-        // FIRE — PYROKINESIS. The lightning sub-art is GONE (Electrokinesis
-        // owns it now). Fire keeps: fireball, flame kick, repulse (now
-        // IGNITES), inferno, fire trail, E fire bubble, stream.
+        // FIRE — PYROKINESIS v7.0. Fire keeps: fireball (volumetric, mini
+        // burst on impact), FIRE COMBO (replaced flame kick), repulse
+        // (volumetric, IGNITES), fire trail (volumetric, detonates), E fire
+        // bubble (volumetric shield), stream (both palms). Inferno is REMOVED.
         if (slot === 'spikes') kind = 'firetrail';    // the C key fires the trail for fire
         if (slot === 'wall') kind = 'airshield';      // E — Fire Bubble shield
-        if (!(kind === 'fireball' || kind === 'kick' || kind === 'repulse' || kind === 'inferno' || kind === 'stream'
+        if (!(kind === 'fireball' || kind === 'kick' || kind === 'repulse' || kind === 'stream'
           || kind === 'firetrail' || kind === 'airshield')) kind = null;
       }
       if (kind === 'fireball' || kind === 'lightning' || kind === 'kick' || kind === 'repulse' || kind === 'wave') G.me.beginHeldCast(kind);
@@ -20289,7 +21594,6 @@ const Game = {
       if (kind === 'icesword') G.me.tryIceSword();
       if (kind === 'waterbubble') G.me.tryWaterBubble();
       if (kind === 'icespikes') G.me.tryIceSpikes();
-      if (kind === 'inferno') G.me.tryInferno();
       if (kind === 'rockthrow') G.me.tryRockThrow();
       if (kind === 'backkick') G.me.tryBackflipKick();
       if (kind === 'shielddash') G.me.tryShieldDash();
@@ -20612,6 +21916,7 @@ const Game = {
       // pop. The sphere is STATIC so every client reaches the same result; the
       // damage ticks flow from the bubble owner's client only.
       this.waterBubblesTick(dt);
+      VolFire.frame(dt);              // v7.0 VOLUMETRIC FIRE: clock, live effects, burning hands, flight jets
       Chloro.update(dt);              // CHLOROKINESIS: vines, spores, thorns, sunflower, shield
       // new ability sims: the fire trail's crawling line + the quad-rock slams
       this.updateFireTrails(dt);
